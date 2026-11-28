@@ -26,12 +26,14 @@ REPO = Path(__file__).resolve().parents[2]
 TRIAL_RE = re.compile(r"^(s0\d)(q?)_(t\d\d)$")
 X10_SCENARIOS = ("s02", "s03", "s04", "s06", "s07")
 X10_TRIALS = tuple(f"t{n:02d}" for n in range(1, 11))
-# decision 034 / 052; S01 design: decision 036; s06 from trial_11 (034/052 amended by 078, 2026-11-26)
-X10_V2_SCENARIOS = ("s01", "s04", "s05", "s06", "s07")
-# x10_v2 series that do not start at t01. s06 runs t11..t20 so its new test trials never collide with the old S06
-# ids t01..t10 (034 amendment). The retire tool keeps the same mapping (data_layout.archive.FAILED_SERIES; a test
-# checks they are equal). WHY a copy, not an import: this package is stdlib-only (test_stdlib_only).
-X10_V2_SERIES: dict[str, tuple[str, ...]] = {"s06": tuple(f"t{n:02d}" for n in range(11, 21))}
+# decision 034 / 052; S01 design: decision 036; s06 from trial_11 (034/052 amended by 078, 2026-11-26);
+# s02 and s03 from trial_11 (034/052 amended by 078, 2026-11-28)
+X10_V2_SCENARIOS = ("s01", "s02", "s03", "s04", "s05", "s06", "s07")
+# x10_v2 series that do not start at t01. s02, s03 and s06 run t11..t20 so their new test trials never collide with
+# the old ids t01..t10 (034 amendments). The retire tool keeps the same mapping (data_layout.archive.FAILED_SERIES; a
+# test checks they are equal). WHY a copy, not an import: this package is stdlib-only (test_stdlib_only).
+_T11_T20 = tuple(f"t{n:02d}" for n in range(11, 21))
+X10_V2_SERIES: dict[str, tuple[str, ...]] = {"s02": _T11_T20, "s03": _T11_T20, "s06": _T11_T20}
 X10_V2_MIN_ACCEPTED = 5                            # decision 052 item 3
 
 
@@ -54,8 +56,8 @@ SOURCES: dict[str, Source] = {s.name: s for s in (X10, X10_V2)}
 
 
 def source_trials(source: Source, scenario: str) -> tuple[str, ...]:
-    """Trial numbers of ``scenario`` in ``source``: the per-scenario x10_v2 series (``X10_V2_SERIES``; s06 runs
-    ``t11``..``t20``, the others ``source.trials``) for x10_v2, ``source.trials`` for x10. The retire tool accepts the
+    """Trial numbers of ``scenario`` in ``source``: the per-scenario x10_v2 series (``X10_V2_SERIES``; s02, s03 and
+    s06 run ``t11``..``t20``, the others ``source.trials``) for x10_v2, ``source.trials`` for x10. The retire tool accepts the
     same series (``data_layout.archive.FAILED_SERIES``)."""
     if source.incoming_prefix is None:
         return source.trials
@@ -165,7 +167,7 @@ def discover(repo: Path, source: Source = X10) -> list[str]:
 
 def expected_trial_ids(source: Source) -> list[str]:
     """Trials the report lists when they are not ingested: all 10 for x10; for x10_v2 only the minimum of 052,
-    taken from each scenario's own series (s06: ``t11``..``t15``)."""
+    taken from each scenario's own series (s02, s03, s06: ``t11``..``t15``)."""
     ids = [f"{s}_{t}" for s in source.scenarios
            for t in (source_trials(source, s)[:source.minimum] if source.minimum else source_trials(source, s))]
     return ids + ([f"s05q_{t}" for t in source.trials] if source.quarantine else [])
