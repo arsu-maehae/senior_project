@@ -45,6 +45,29 @@ Decision 034 plans 10 new trials for each of S01, S04, S05, S07 in `data/incomin
   - Two failures in a row: stop and ask the owner.
 - Kill criteria: for S06 read "fewer than 4 test trials" as "fewer than 5 accepted S06 trials".
 
+## Amended by decision 078 (owner, 2026-11-28): S02 and S03 join; target 10, floor 5, cutoff 2026-12-20
+Decided by the owner from trial counts only, before any test result.
+- Item 1: scope adds S02 and S03, numbered `trial_11` … `trial_20` in `x10_v2` as for S06 (034 amendment). All
+  their new trials are test; there is no new S02 or S03 development trial.
+- Item 2: within S02 and S03 the numbers run in order from `trial_11`, with no gaps.
+- Item 3 (size), every scenario: **target 10 trials** per scenario, counting the development `t01` (9 test trials);
+  **floor 5**, the minimum of item 3 and its S06 amendment, unchanged (full reruns 5 accepted: `t01` + 4 test; S06
+  5 accepted test trials; S02 and S03 5 test trials counting their old accepted ones, which they already meet).
+  - Full reruns S01, S04, S05, S07: `t01`–`t10`.
+  - S06: `t11`–`t19` (the earlier "continue towards `t20`" is replaced by this target).
+  - S02: `t11`–`t12` (7 old test trials + 2). S03: `t11`–`t14` (5 old test trials + 4).
+  - A failed trial's number is reused (item 6), so the target is reached with these numbers; `trial_20` is the
+    upper bound of the series, not a target.
+- Item 4 (cutoff): **2026-12-20**. The owner may move it earlier, never later. A trial accepted after the cutoff is
+  not in the test set.
+- Items 5–6 unchanged; for S02 and S03 `trial_11` is the 1-trial gate, with the S06 handling above
+  (`data/incoming/x10_v2_failed/<S0N>/attempt_N/`, `retire-failed`, two in a row: stop and ask the owner).
+- Kill criteria: "the owner decides whether to extend the cutoff" no longer applies; a scenario below its floor on
+  2026-12-20 is reported as "test set too small".
+- Tooling note: the validator report's "minimum" column counts x10_v2 trials only. For S02 and S03 the floor is
+  already met by old trials, so that column is not their floor; their progress is read against the planned numbers
+  above.
+
 ## Kill criteria
 If fewer than 4 test trials of a scenario pass by the cutoff, that scenario is reported as "test set too small" and not scored as a test set; the owner decides whether to extend the cutoff. If two trials of one scenario fail in a row, the owner is asked before any further trial of that scenario (item 6). If the retire step cannot be verified by hash, the failed attempt is not moved and the next run uses a separate path (as in 034 and 030).
 

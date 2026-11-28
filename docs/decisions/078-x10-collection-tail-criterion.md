@@ -1,7 +1,7 @@
 # 078 — Collection-tail criterion for the old ×10 trials (S02, S03, S06 t01–t10)
 
-**Date:** 2026-11-25 · **Status:** accepted (owner, 2026-11-25, after the kill test); amended 2026-11-26 (S06 hybrid,
-see the last section) ·
+**Date:** 2026-11-25 · **Status:** accepted (owner, 2026-11-25, after the kill test); amended 2026-11-26 (S06 hybrid)
+and 2026-11-28 (S02/S03 from x10_v2; see the last two sections) ·
 **Relates to:** [029](029-x10-replacement-rule-and-pass-criteria.md) (pass criteria), [019](019-dev-test-split.md) (split),
 [014](014-cross-host-time-tolerance.md) (cross-host tolerance), [034](034-x10-v2-reruns-folder-and-split.md) / [052](052-lab-stopping-rule.md) (full reruns),
 spec 03_stitch ST-23/ST-26/ST-42/ST-43, `tools/lab` 5-minute tail (commit cf3362b) · **Evidence:**
@@ -147,7 +147,22 @@ The new campaign keeps the 5-minute tail (`tools/lab` `-TailSec 300`).
   only, so this split is specific to S06 and is stated with every S06 test figure.
 - **Closed: no 029 replacements for S02 or S03.** Both meet the minimum under 078 (S02 7 test trials, S03 5); their
   tail-failed trials (S02 t05, t06; S03 t03, t04, t10) are excluded from the test set and not replaced. This closes the
-  open point in "Consequences" above.
+  open point in "Consequences" above. *(Reopened 2026-11-28, next section.)*
+
+## Amended (owner, 2026-11-28): S02 and S03 test trials also come from x10_v2 as t11+
+Decided by the owner from trial counts only, before any test result; no gate, stitch, label, score or evaluate
+output of a test trial was used.
+- **Reopened:** "Closed: no 029 replacements for S02 or S03" above is replaced. S02 and S03 get new test trials in
+  `x10_v2`, numbered `trial_11` onwards as for S06 (034 and 052 amendments of the same date): S02 `t11`–`t12`, S03
+  `t11`–`t14`, so each reaches 9 test trials. They are added test trials, not one-for-one replacements: the tail-failed
+  trials (S02 t05, t06; S03 t03, t04, t10) and `s03_t08` (validator FAIL) stay excluded. The cancelled
+  `x10/S03/trial_11` slot is not used.
+- The new trials are checked like the S06 `t11`+ trials: ingest, validator `--source x10_v2` with no FAIL, a
+  collector tail of at least 300 s per host from the coordinator manifest, and this rule on the last hop's source host.
+- **Limitation (machine A / machine B)** extends to S02 and S03: their development trials and old test trials come
+  from machine A, their new test trials from machine B (`tools/lab`, cf3362b). Every S02 and S03 test figure states
+  the split (old n, new n). Only the full-rerun scenarios (S01, S04, S05, S07) are machine B only.
+- The development set and `DEVELOPMENT_TRIALS` are unchanged.
 
 ## Committee answer
 **EN:** We set the minimum log tail from the time window the pipeline actually uses to link events: 15 s after the

@@ -46,6 +46,20 @@ Decision 029 numbers replacements from `trial_11`. That is fine for a few replac
   t10 failed the validator). Table row S06 reads: development `t00`, `t01` · test v2 `t11` … `t(10+N)`.
 - Item 3 (archive) does not apply to S06.
 
+## Amended by decision 078 (owner, 2026-11-28): S02 and S03 test trials also come from x10_v2 as t11+
+- Item 1: the partial replacement `s03_t11` in `data/incoming/x10/S03/trial_11` is cancelled and is never run there
+  (the line "`s03_t11` stays as planned" above is superseded). No partial replacement in `data/incoming/x10/` remains.
+- New S02 and S03 trials arrive in `data/incoming/x10_v2/S02/trial_11` … and `data/incoming/x10_v2/S03/trial_11` …
+  (ids `s02_t11`, `s03_t11` onwards; at most `trial_20`), exactly as for S06: numbered from 11 so they never collide
+  with the old ids `t01`–`t10`, all test, no archive step, and the old copies stay on the normal paths.
+- Planned numbers (owner, from trial counts only): S02 `t11`–`t12` (2 trials), S03 `t11`–`t14` (4 trials), so each
+  reaches 9 test trials with its old accepted ones (decision 052 amendment of the same date: target 10 trials per
+  scenario including the development `t01`).
+- Split: development unchanged (`t00`, `t01`). Table rows read:
+  S02 development `t00`, `t01` · test `t02`–`t04`, `t07`–`t10` (078), v2 `t11` … `t(10+N)`;
+  S03 development `t00`, `t01` · test `t02`, `t05`–`t07`, `t09` (078; `t08` failed the validator), v2 `t11` … `t(10+N)`.
+- Item 3 (archive) does not apply to S02 or S03.
+
 ## Kill criteria
 If the archive move cannot be verified by hash, it is not done and the v2 trials get a separate path (as in decision 030) instead.
 
