@@ -205,14 +205,15 @@ def test_v1_report_on_empty_repo_still_lists_the_v1_expected_trials(tmp_path):
 def test_v2_report_on_empty_repo_names_no_v1_only_scenario(tmp_path):
     assert run_cli(tmp_path, "report", "--source", "x10_v2") == 0
     text = (tmp_path / "out/x10_validate_v2/report.md").read_text(encoding="utf-8")
-    for bad in ("s02_t", "s03_t", "s05q"):
-        assert bad not in text, bad
-    # S06 joined x10_v2 numbered from trial_11 (034/052 amended by 078, 2026-11-26): only s06_t11..t15 are expected
-    for n in range(1, 11):
-        assert f"s06_t{n:02d}" not in text, n
-    for n in range(11, 16):
-        assert f"s06_t{n:02d}" in text, n
-    assert "s06_t16" not in text
+    assert "s05q" not in text
+    # S06 (078 amendment 2026-11-26), S02 and S03 (078 amendment 2026-11-28) joined x10_v2 numbered from trial_11:
+    # only <s>_t11..t15 are expected, never the old ids t01..t10
+    for s in ("s02", "s03", "s06"):
+        for n in range(1, 11):
+            assert f"{s}_t{n:02d}" not in text, (s, n)
+        for n in range(11, 16):
+            assert f"{s}_t{n:02d}" in text, (s, n)
+        assert f"{s}_t16" not in text, s
     assert not (tmp_path / "out/x10_validate").exists()
 
 
@@ -274,7 +275,7 @@ def put_s06_v2(repo: Path, tid: str) -> None:
 
 def test_s06_is_a_v2_scenario_numbered_from_t11():
     assert "s06" in cli.X10_V2_SCENARIOS
-    assert cli.X10_V2_SERIES == {"s06": S06_SERIES}
+    assert cli.X10_V2_SERIES["s06"] == S06_SERIES
     assert cli.source_trials(cli.X10_V2, "s06") == S06_SERIES
     for s in ("s01", "s04", "s05", "s07"):
         assert cli.source_trials(cli.X10_V2, s) == cli.X10_TRIALS
@@ -312,4 +313,68 @@ def test_v2_run_validates_s06_t11(tmp_path):
     assert run_cli(tmp_path, "run", "--source", "x10_v2", "--trials", "s06_t11") == 0
     res = json.loads((tmp_path / "out/x10_validate_v2/s06_t11.json").read_text(encoding="utf-8"))
     assert res["trial_id"] == "s06_t11" and res["scenario"] == "s06"
+    assert not (tmp_path / "out" / "x10_validate").exists()
+
+
+# ============================================================================ S02 and S03 series t11..t20
+# Decisions 034 and 052 as amended by 078 (owner, 2026-11-28, from trial counts only): new S02 and S03 trials arrive
+# in x10_v2 numbered from trial_11 like S06 (all test), so they never collide with the old ids t01..t10.
+
+T11_T20 = tuple(f"t{n:02d}" for n in range(11, 21))
+
+
+def put_v2_t11(repo: Path, tid: str) -> None:
+    scen, num = tid.split("_t")
+    put_db(repo, tid)
+    put_ingest(repo, tid, source_dir=f"data/incoming/x10_v2/{scen.upper()}/trial_{num}")
+
+
+def test_x10_v2_series_is_t11_t20_for_s02_s03_s06_only():
+    assert set(cli.X10_V2_SCENARIOS) == {"s01", "s02", "s03", "s04", "s05", "s06", "s07"}
+    assert cli.X10_V2_SERIES == {"s02": T11_T20, "s03": T11_T20, "s06": T11_T20}
+    for s in ("s02", "s03"):
+        assert cli.source_trials(cli.X10_V2, s) == T11_T20
+        assert cli.source_trials(cli.X10, s) == cli.X10_TRIALS          # v1 keeps t01..t10
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_v2_expected_ids_take_s02_s03_from_t11(scen):
+    ids = set(cli.expected_trial_ids(cli.X10_V2))
+    assert {f"{scen}_t{n}" for n in range(11, 16)} <= ids
+    assert not {f"{scen}_t{n:02d}" for n in range(1, 11)} & ids
+    assert f"{scen}_t16" not in ids
+
+
+def test_v1_expected_ids_unchanged_by_the_s02_s03_series():
+    ids = cli.expected_trial_ids(cli.X10)
+    for s in ("s02", "s03"):
+        assert [i for i in ids if i.startswith(f"{s}_")] == [f"{s}_t{n:02d}" for n in range(1, 11)]
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_v2_discover_keeps_s02_s03_only_inside_their_series(tmp_path, scen):
+    for n in ("05", "11", "21"):
+        put_v2_t11(tmp_path, f"{scen}_t{n}")
+    assert cli.discover(tmp_path, cli.X10_V2) == [f"{scen}_t11"]
+
+
+def test_v2_discover_ignores_an_old_s03_db_without_a_v2_ingest_report(tmp_path):
+    put_db(tmp_path, "s03_t11")          # a DB without out/ingest/x10_v2/s03_t11/ingest.json is not a v2 trial
+    assert cli.discover(tmp_path, cli.X10_V2) == []
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_v2_run_skips_an_s02_s03_trial_outside_its_series(tmp_path, capsys, scen):
+    put_v2_t11(tmp_path, f"{scen}_t03")
+    assert run_cli(tmp_path, "run", "--source", "x10_v2", "--trials", f"{scen}_t03") == 0
+    assert f"{scen}_t03: skipped (outside the x10_v2 series of {scen} (t11..t20))" in capsys.readouterr().out
+    assert not (tmp_path / f"out/x10_validate_v2/{scen}_t03.json").exists()
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_v2_run_validates_s02_s03_t11(tmp_path, scen):
+    put_v2_t11(tmp_path, f"{scen}_t11")
+    assert run_cli(tmp_path, "run", "--source", "x10_v2", "--trials", f"{scen}_t11") == 0
+    res = json.loads((tmp_path / f"out/x10_validate_v2/{scen}_t11.json").read_text(encoding="utf-8"))
+    assert res["trial_id"] == f"{scen}_t11" and res["scenario"] == scen
     assert not (tmp_path / "out" / "x10_validate").exists()

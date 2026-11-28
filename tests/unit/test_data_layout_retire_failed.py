@@ -635,3 +635,19 @@ def test_retire_an_s06_t11_attempt_end_to_end(tmp_path):
     assert (w6.repo / "data/processed" / w6.label / "s06_t11.sqlite3").is_file()
     assert live_paths(w6.repo, "s06", "t11", label=w6.label) == []
     assert archive.verify_archive(roots_of(w6.repo), archive.failed_attempt_spec("s06", "t11", 1)).ok
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_retire_an_s02_s03_t11_attempt_end_to_end(tmp_path, scen):
+    """034/052 amended by 078 (owner, 2026-11-28): S02 and S03 x10_v2 trials are numbered t11..t20 and a failed one
+    is retired like any other v2 attempt, so its number can be run again."""
+    w = build_failed(tmp_path, scenario=scen, trial="t11")
+    assert w.label == f"x10_v2_failed_{scen}_attempt_1"
+    res = run_retire(w.repo, 1, scen, "t11")
+    assert res.ok and res.expected == res.verified == len(w.moved)
+    for rel in w.moved:
+        assert not (w.repo / rel).exists(), f"left on the normal path: {rel}"
+        assert (w.repo / w.dest_of(rel)).read_bytes() == w.initial[rel], f"bad copy: {rel}"
+    assert (w.repo / "data/processed" / w.label / f"{scen}_t11.sqlite3").is_file()
+    assert live_paths(w.repo, scen, "t11", label=w.label) == []
+    assert archive.verify_archive(roots_of(w.repo), archive.failed_attempt_spec(scen, "t11", 1)).ok

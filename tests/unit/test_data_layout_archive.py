@@ -898,3 +898,26 @@ def test_verify_ignores_a_new_trial_that_now_sits_on_the_normal_path(w):
     write(w.repo, "data/raw/s04/t01/dc01/security.evtx", b"the new v2 trial")
     write(w.repo, "data/processed/s04_t01.sqlite3", b"new db")
     assert archive.verify_archive(roots_of(w.repo), archive.V1).ok
+
+
+# Decisions 034 and 052 as amended by 078 (owner, 2026-11-28): S02 and S03 x10_v2 trials are numbered t11..t20.
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+def test_failed_attempt_spec_s02_s03_are_numbered_t11_to_t20(scen):
+    s = archive.failed_attempt_spec(scen, "t11", 1)
+    assert s.label == f"x10_v2_failed_{scen}_attempt_1"
+    assert tuple(s.scenarios) == (scen,) and tuple(s.trials) == ("t11",) and s.source_prefix == "x10_v2/"
+    assert tuple(archive.failed_attempt_spec(scen, "t20", 2).trials) == ("t20",)
+
+
+@pytest.mark.parametrize("scen", ["s02", "s03"])
+@pytest.mark.parametrize("trial", ["t01", "t08", "t10", "t21", "t99", "t00", "t1", "t110", "t11/.."])
+def test_failed_attempt_spec_s02_s03_refuse_numbers_outside_t11_t20(scen, trial):
+    with pytest.raises(ValueError):
+        archive.failed_attempt_spec(scen, trial, 1)
+
+
+def test_failed_series_is_t11_t20_for_s02_s03_s06_only():
+    t11_t20 = tuple(f"t{n:02d}" for n in range(11, 21))
+    assert archive.FAILED_SERIES == {"s02": t11_t20, "s03": t11_t20, "s06": t11_t20}
+    assert set(archive.FAILED_SCENARIOS) == {"s01", "s02", "s03", "s04", "s05", "s06", "s07"}
