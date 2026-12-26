@@ -1,37 +1,68 @@
 # Stage spec: 09_viewer
 
-**Owner:** <stage owner> · **Status:** draft · **Last updated:** 2026-12-27
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** draft; owner answers Q1–Q9 merged, waiting for A's approval of this version · **Last updated:** 2026-12-27
 
-Checked against commit `2cc65bf`. Every number marked **[P]** comes from a throwaway proof run on that commit (§10.1); **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
+Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
 **Read §0 first.** It lists what the builder must have before starting, and where the original request could not be followed literally.
 
 ## 0. Before you build
 
 ### 0.1 What the builder needs
-| Need | Why | If missing |
-|---|---|---|
-| Owner's approval of this spec and of the decision record in Q2 (§8) | Decision [046](../decisions/046-stitch-development-allowlist.md) says widening the stitcher's allowlist needs the owner | Do not start step 1 |
-| `data/manifest.csv` | Source of the approved-file list (VW-10) | Step 1 cannot finish |
-| `data/raw/s02/t00`, `data/raw/s04/t00`, `data/raw/s07/t00` (160 MiB together) | Test uploads | The real-data tests skip; the step is **not** done |
-| `data/processed/s02_t00.sqlite3`, `data/trial_windows.csv`, and `out/{gate,stitch,label,score}/` for those three trials | Reference for tests (a) and (b) | As above |
+Two approvals: A approves this version of the spec (still open, see the status line), and A has approved the in-memory allowlist change (done, decision [079](../decisions/079-viewer-in-memory-allowlist.md)). Do not start step 1 before the first.
 
-`data/` and `out/` are in `.gitignore`, so a clone does **not** contain them. The owner copies them over by hand (Q3). Never ask for, open or copy a t02–t10 trial.
+`data/` and `out/` are in `.gitignore`, so a clone does **not** contain the files below. A hands them over by USB. Put each at the same path in the clone, where git ignores it (F1 is the exception).
+
+| Pack | Path | Files | Size |
+|---|---|---|---|
+| F1 | `src/viewer/approved_files.csv` | 1 | 126 rows |
+| F2 | `data/raw/s02/t00/` | 9 | 44.6 MiB |
+| F3 | `out/gate/s02_t00/`, `out/stitch/s02_t00/`, `out/label/s02_t00/`, `out/score/s02_t00/` | 32 | 0.3 MiB |
+| F4 | `data/raw/s04/t00/` | 8 | 44.5 MiB |
+| F5 | the same four `out/` folders for `s04_t00` | 32 | 0.3 MiB |
+| F6 | `data/raw/s05/t00/` | 20 | 770.3 MiB |
+| F7 | the same four `out/` folders for `s05_t00` | 32 | 0.4 MiB |
+
+| Build step | Needs | Used for |
+|---|---|---|
+| 1 Engine | F1, F2, F3, F4, F5 | Study lock; VWT-01 and VWT-02 on s02_t00 and s04_t00 |
+| 2 Result page | F1, F2, F4 | One finished workspace per trial; s04_t00 shows the tie |
+| 3 Upload page | F1, F2, F6 | Browser upload, small and full size |
+| 4 Scenario check | F3, F5, F7 | VWT-35 reads the saved results only |
+| 5 Demo | F1, F4, F6 | Demo runs and the two saved results |
+
+**Nothing else is needed.** The study databases, `data/manifest.csv` and `data/trial_windows.csv` are not handed over and not used: the study window is in `out/gate/<trial>/stats.json` → `window.row`, and the test rebuilds its reference database from the raw logs (§7.1). Both were checked on all three trials [P2]. Never ask for, open or copy any other trial.
+
+**F1 is made by A**, from the repo root on A's PC, once. It holds hashes, trial ids, hosts and channels of the nine development trials, no events. It is the only file of the pack that is committed (in step 1).
+```
+.venv/Scripts/python.exe -c "import csv,sys; from clock_offset.params import DEVELOPMENT_TRIALS as D; w=csv.writer(open(sys.argv[1],'w',newline='',encoding='utf-8'),lineterminator='\n'); w.writerow(['sha256','trial_id','host','channel']); w.writerows(sorted((r['sha256'],r['scenario']+'_'+r['trial'],r['host'],r['channel']) for r in csv.DictReader(open('data/manifest.csv',newline='',encoding='utf-8')) if r['scenario']+'_'+r['trial'] in D))" approved_files.csv
+```
+Tested in this form: 126 rows, 126 distinct hashes, and all 37 files of F2, F4 and F6 are in it. Move the file onto the USB drive; do not leave it in the repo root.
+
+**Rules for F2–F7 (owner, 2026-12-27).** They contain command lines and lab account names.
+- Never commit, upload or share them, or a zip, database or saved result made from them. Never `git add -f`.
+- A coding assistant sends what it reads to an outside service. It must therefore not open, print or quote the content of F2–F7 or of a workspace. It runs the tests, and tests print only counts, codes, file names, column names and ids, also when they fail (Q10).
+- Viewer tests delete their workspaces in teardown, because pytest keeps old temp folders.
+- After the project, delete: F2–F7, all zips made from them, all saved results, `%TEMP%\apviewer_*` and `%TEMP%\pytest-of-<user>`.
+
+**Test suite on the builder's PC.** Without the study databases, 16 existing slow tests **fail** instead of being skipped. This is not a viewer fault; all 16 pass on A's PC. They are in `test_answer_key.py` (14: `test_ak21_clearing_reviewed_on_background_hop_blocks`, `test_ak21_confirmed_attack_hop_changed_to_unconfirmed_blocks`, `test_ak21_excluded_hop_skips_status_and_review_rules`, `test_ak21_excluded_without_reason_blocks_and_with_reason_stops_blocking`, `test_ak21_hop_without_valid_role_blocks_lock_even_if_excluded` ×2, `test_ak21_invalid_role_value_blocks`, `test_akt19_move_vs_dump_tolerance` ×6, `test_s06_no_dump_everywhere_all_identity_zero`), `test_score_real.py` (`test_target_only_hops_get_an_identity_value`) and `test_trial_window.py` (`test_gta06_runs_on_the_raw_basis_and_never_writes_the_real_window_file`). On this PC "the full suite passes" means: no failure except these 16 (Q11). Do not edit these tests. Do not set `REQUIRE_REAL_DATA=1` there; A runs that.
 
 ### 0.2 Changes to the fixed decisions
-Seven points of the request cannot work literally. This spec uses the smallest change for each.
+Nine points of the request cannot work literally or need a reading. This spec uses the smallest change for each.
 
 | # | Request | Problem | This spec does |
 |---|---|---|---|
 | 1 | All new code in `src/viewer/` and `tests/` | `pyproject.toml` lists every package by name; `python -m viewer` would not import | Three edits in `pyproject.toml` only (§5.3) |
 | 2 | An upload runs through the pipeline unchanged | `data_layout.batch` accepts only `S0N/trial_NN`. `clock_offset.run.run` refuses logs with no Caldera agent (confirmed [P]), and `trial_window.run` always picks the agent window, not the whole range | Calls the functions underneath these three. No study module is edited |
-| 3 | The allowlist is changed in memory | Decision 046 requires owner approval for any widening | Same technique, plus a decision record before step 1 (Q2) |
+| 3 | The allowlist is changed in memory | Decision 046 requires owner approval for any widening | Approved by the owner, only in the worker process and only for that upload's id (decision [079](../decisions/079-viewer-in-memory-allowlist.md)) |
 | 4 | Test (a): same hops, paths and scores as `out/` | `event_uid` is a hash that includes the trial id, so no uid can be equal | Compare after the mapping of §7.1. Then all 20 CSV files are equal, scores to 12 decimals [P] |
 | 5 | Deleted at exit | Streamlit has no reliable exit hook, and a hard kill skips all clean-up | A launcher process owns the folder and deletes it; the next start removes leftovers (VW-05, VW-06) |
 | 6 | Never store command lines | The stitcher reads command lines from the database, so they are on disk while a run is in progress | They exist only inside the temporary workspace and are deleted right after scoring (VW-07). The UI, logs and kept files never hold them |
-| 7 | Compare with the expected hops | `intended_steps.json` gives S03 the source ep-02; the logs show ep-01. An exact match would say "not found" for a hop that is there | Three results: found / found, other source host / not found (§3.6) |
+| 7 | Compare with the expected hops | `intended_steps.json` gives S03 the source ep-02; the logs show ep-01. An exact match would say "not found" for a hop that is there | Three results: found / found, other source host / not found (§3.6). The owner keeps this for S03; the plan file is not changed |
+| 8 | Show the top 5 paths first | CLAUDE.md locks "output every candidate path" | Display only: five rows first, the total always visible, "Show all" one click away. Every path is ranked and saved |
+| 9 | Save a result and open it later | Everything is deleted at exit, and the app cannot delete a file the user saved | Saving happens only on a click, to the browser's download folder, with a reduced set of columns (§3.8). The user deletes that file |
 
-**The original proof was not available.** `docs/study/viewer/upload_poc.py` is not in the working tree, any branch, any stash or the git history. It could not be run. A replacement proof was written in a temp folder, run and deleted (§10.1). Do not look for the file.
+**The original proof** (`docs/study/viewer/upload_poc.py`) is not in the repository and is not needed (owner, 2026-12-27). Do not look for it. The replacement proofs are described in §10.
 
 ## 1. Purpose
 A local web app: the user uploads one zip of Windows event logs and sees the reconstructed attack paths as a host graph and a ranked list, with the evidence for every hop. It lets the team demonstrate the pipeline on logs without preparing a trial, and it reuses the stitch, label and score stages without changing them.
@@ -57,10 +88,10 @@ A local web app: the user uploads one zip of Windows event logs and sees the rec
 "Windows PowerShell" (`psclassic`) is read when present; its absence gives no warning.
 
 ### 2.3 Files read from the repository (read-only)
-`src/viewer/approved_files.csv`, `src/answer_key/intended_steps.json`, and the package data of `label` and `score`. Nothing under `data/`, `out/` or `ground_truth/` is read at run time.
+`src/viewer/approved_files.csv`, `src/answer_key/intended_steps.json`, and the package data of `label` and `score`. A saved result is read from the browser, not from the repository. Nothing under `data/`, `out/` or `ground_truth/` is read at run time.
 
 ## 3. Output contract
-Nothing is written in the repository. Everything lives in the workspace.
+Nothing is written in the repository. Everything lives in the workspace, except a result the user saves (§3.8).
 
 ### 3.1 Workspace
 ```
@@ -77,7 +108,9 @@ Nothing is written in the repository. Everything lives in the workspace.
     data/processed/up_<hex>.clock_offsets.csv, .clock_changes.csv
     data/trial_windows.csv
     out/{normalise,clock_offset,gate,stitch,label,score}/...
-    viewer/status.json, precheck.json, event_refs.csv, run_summary.json
+    viewer/status.json, precheck.json
+    viewer/result/                            the eight files of §3.8, written in step R7
+  open_<hex>/result/                          an opened saved result; the same eight files
 ```
 The trial id is `up_<hex>`. It must have exactly this shape: `lab_common.manifest` splits it at the first `_` into scenario `up` and trial `<hex>`.
 
@@ -106,7 +139,7 @@ Example: `{"upload_id":"up_85e7fe974674","phase":"run","state":"running","steps"
 
 Example (one host): `{"host":"ep-01","status":"ok","offset_ms":1676,"offset_unc_ms":125}` [P].
 
-### 3.4 `viewer/event_refs.csv`
+### 3.4 `viewer/result/event_refs.csv`
 One row for every event uid named in a `*_uid` or `*_uids` column of the CSV files in `out/{gate,stitch,label,score}/<id>/`. Built **before** the database is deleted, from table `events` (not `events_dedup`: a cell may name a duplicate).
 
 | Column | Type | From |
@@ -122,11 +155,13 @@ Example: `4de3971d…ea95,ep-02,Security,4624,1678062,2026-09-24T05:42:45.911549
 
 The SQL names these six columns explicitly. `SELECT *` is forbidden: the table also holds `command_line`, `raw_event` and `field_values_json`.
 
-### 3.5 `viewer/run_summary.json`
+### 3.5 `viewer/result/run_summary.json`
 `upload_id`, `window` (`start_utc`, `end_utc`, `source` = `viewer_whole_range` or `viewer_user_range`), `clock` (as §3.3, for the chosen range), `counts` (`events_loaded`, `events_in_window` from the gate's `stats.json` `events.loaded_total` and `events.in_window_total`; `hops`, `paths`), `seconds` per step, `warnings`, `lock_on` (true/false).
 
 ### 3.6 Pages
-One Streamlit script. The page is chosen with `st.sidebar.radio(key="page")`: **Upload**, **Run**, **Result**, **Scenario check**. The sidebar always shows the study-lock state and a **Delete this upload** button.
+One Streamlit script. The page is chosen with `st.sidebar.radio(key="page")`: **Upload**, **Run**, **Result**, **Scenario check**. The sidebar always shows the study-lock state and a **Delete this upload** button (for an opened saved result: **Close this result**, which deletes `open_<hex>/`).
+
+A browser reload loses the Streamlit session. The page must then show the newest `up_<hex>` folder of the session folder again, from its `status.json`, whatever its state. A reload never starts a second worker.
 
 **Page 1 — Upload and pre-check**
 1. File uploader (`type=["zip"]`). On upload: write the bytes to `upload.zip`, reset the widget (change its `key`) so the bytes leave memory, start the worker with `prepare`.
@@ -145,10 +180,15 @@ Clock status needs decoded logs, so decoding happens on this page and not on pag
 The same step list, P1–R7. On success: a link to the result. On refusal or failure: the message and code of §6, and "Delete this upload". The page polls `status.json` with `@st.fragment(run_every=1.0)`.
 
 **Page 3 — Result**
+The page reads only the result folder of §3.8, for a fresh run and for an opened saved result alike. When nothing is loaded it shows only **Open saved result**, a file uploader (`type=["zip"]`); otherwise that uploader sits in a closed expander at the bottom. For an opened result a line at the top says: "Saved result from {created_utc} UTC. Nothing was run again."
+
+**Save result** is an `st.download_button` beside the summary line. File name: `apviewer_result_<YYYYMMDD_HHMM>.zip` (UTC). Text beside it: "The file holds host names, accounts, times and event IDs, but no command lines. Keep it private and outside the project folder."
+
 Four parts, top to bottom:
 
 1. **Summary line:** range used, events in range, hops, paths, warnings. Below it, always: "The score orders the paths. It is not a probability."
-2. **Ranked paths:** every row of `ranked_paths.csv` with `variant = full`, in file order. **No path is hidden and there is no score filter.** Columns:
+2. **Ranked paths:** the rows of `ranked_paths.csv` in file order, `TOP_PATHS` (5) rows at first. Above the table: "Showing 5 of 31 paths" and a switch **Show all 31 paths**; with 5 paths or fewer, no switch. If the cut falls inside a group of tied paths, add "8 more paths share rank 2 with the last path shown." There is no score filter and no other way to hide a path.
+   **Ties:** paths with the same score have the same rank, and the next rank is skipped (1, 1, 3). This is already so in the file; the page never numbers the rows itself. Columns:
 
    | Shown | Source column |
    |---|---|
@@ -161,8 +201,8 @@ Four parts, top to bottom:
    | Weakest link tier | `best_tier_min` |
    | Clock | "check clock" when `clock_unreliable` = 1 |
 
-   Selecting a row sets the path for parts 3 and 4. Rank 1 (first row) is selected at the start.
-3. **Host graph** (`st.graphviz_chart` with a DOT string): one node per host, one edge per hop of the selected path, label `<n>. <protocol> · <account> · tier <X>`, n = order in `hop_ids`. A switch "All paths" draws every path; edges with the same source, target, protocol and account are then drawn once, with a count. A blank `source_host` is drawn as a dashed node "unknown source".
+   Selecting a row sets the path for parts 3 and 4. The first row is selected at the start, and again when "Show all" is switched off while a later row is selected.
+3. **Host graph** (`st.graphviz_chart` with a DOT string): one node per host, one edge per hop of the selected path, label `<n>. <protocol> · <account> · tier <X>`, n = order in `hop_ids`. A switch "Draw all listed paths" draws every path in the table above; edges with the same source, target, protocol and account are then drawn once, with a count. A blank `source_host` is drawn as a dashed node "unknown source".
 4. **Evidence per hop**, one block per hop of the selected path:
 
    | Shown | Source |
@@ -172,14 +212,14 @@ Four parts, top to bottom:
    | Protocol | `hops.protocol` |
    | Account | distinct values of `hops.member_accounts`; names ending in `$` get "(machine account)" |
    | Link to the source session | every `links.csv` row of the hop in `link_rank` order: `method`, `confidence_tier`, `candidate_count`, `time_delta_ms`, `account_match`, `source_session_account`. A `target_only` row reads "no source session found" |
-   | Service or file | `hop_artefacts.names`, shown only when each name matches `^[\w .()+-]{1,64}$`; otherwise "(name hidden)" |
+   | Service or file | `hop_artefacts.names`, already cleaned as in §3.8 |
    | Identity | `hop_identity_values.csv`, texts of §3.7 |
    | Event IDs | `event_refs.csv` rows for `hops.member_logon_uids`, `links.supporting_event_uids`, `hop_artefacts.event_uids`, `hop_identity_values.deciding_dump_event_uids` and `open_session_uids`, as "ep-02 · Security · 4624 · record 1678062 · 05:42:45.911Z" |
 
-   **Score parts** of the selected path, as a table: LengthScore (`length_score`), NodeScore (`node_score`), IdentityCoherence (`identity_coherence`), each with its weight from `score.params.ScoreParams()` (`w1`, `w2`, `w3`; 1/3 each today) and value × weight. The three products must add up to `score` within 1e-9. When `identity_low` ≠ `identity_high`, add "between x and y, because some hops are unknown".
+   **Score parts** of the selected path, as a table: LengthScore (`length_score`), NodeScore (`node_score`), IdentityCoherence (`identity_coherence`), each with its weight from `result.json` and value × weight. The three products must add up to `score` within 1e-9. When `identity_low` ≠ `identity_high`, add "between x and y, because some hops are unknown".
 
 **Page 4 — Scenario check (optional)**
-The user picks a scenario. This page **never** says evaluation, accuracy, precision, recall or F1, and shows no such number. Title: "Compare with the planned hops". Fixed note under it: "This checks one upload against the lab plan. It is not a result of the study."
+Works on the loaded result, fresh or saved. The user picks a scenario. This page **never** says evaluation, accuracy, precision, recall or F1, and shows no such number. Title: "Compare with the planned hops". Fixed note under it: "This checks one upload against the lab plan. It is not a result of the study."
 
 | Scenario | Behaviour |
 |---|---|
@@ -219,6 +259,35 @@ Hops shown: with "found", only the matches with the same source host; otherwise 
 
 Words never used in the UI: "detects", "stolen", except in "Exposed does not mean stolen"; "attacker"; "probability", except in "It is not a probability"; "reduces false positives".
 
+### 3.8 The result folder and the saved result
+`results.collect(ws, id)` writes `viewer/result/` in step R7. **Save result** puts exactly these eight files, with no folder, into a zip. **Open saved result** unpacks such a zip and shows it without starting a worker. So a saved result looks the same as the fresh one, and it is the backup for a live demo.
+
+Only the columns below are kept, in this order, under the same names as in `out/`. All other columns and files are left out.
+
+| File | Content |
+|---|---|
+| `result.json` | `format` (`"apviewer-result-1"`), `upload_id`, `created_utc`, `lock_on`, `inputs_sha256` (sorted SHA-256 of every EVTX used), `weights` (`w1`, `w2`, `w3` from `score.params.ScoreParams()`), `files` (name → SHA-256 of the other seven files) |
+| `run_summary.json` | §3.5 |
+| `event_refs.csv` | §3.4 |
+| `ranked_paths.csv` | rows with `variant = full`: `path_id`, `rank`, `tie_size`, `score`, `length_score`, `node_score`, `identity_coherence`, `identity_low`, `identity_high`, `n_hops`, `hop_ids`, `hosts`, `technique_sequence`, `best_tier_min`, `clock_unreliable` |
+| `hops.csv` | `hop_id`, `source_host`, `target_host`, `source_ip`, `first_utc_corrected`, `protocol`, `member_accounts`, `member_logon_uids` |
+| `links.csv` | `hop_id`, `link_rank`, `method`, `confidence_tier`, `candidate_count`, `time_delta_ms`, `account_match`, `source_session_account`, `supporting_event_uids` |
+| `hop_artefacts.csv` | `hop_id`, `names`, `event_uids`. Split `names` at `;`; a name that does not match `^[\w .()+-]{1,64}$` becomes "(name hidden)". On the three trials every name matches [P2] |
+| `hop_identity_values.csv` | `hop_id`, `account`, `value`, `identity_status`, `deciding_dump_event_uids`, `open_session_uids` |
+
+Example `result.json`: `{"format":"apviewer-result-1","upload_id":"up_85e7fe974674","created_utc":"2026-12-27T10:15:00Z","lock_on":true,"inputs_sha256":["…"],"weights":{"w1":0.333,"w2":0.333,"w3":0.333},"files":{"hops.csv":"…"}}` (write the weights with full precision).
+
+**Opening** is done by the page, in this order. The first problem stops it, and `open_<hex>/` is deleted.
+
+| # | Check | Code |
+|---|---|---|
+| 1 | A readable zip of at most `MAX_SAVED_MB`, not encrypted, whose entry names are exactly the eight above, each once; together at most `MAX_SAVED_UNPACKED_MB`, counted while reading | `S-FILE` |
+| 2 | `result.json` is a JSON object and `format` is the one above | `S-FILE`; another `apviewer-result-…` value: `S-VERSION` |
+| 3 | Every hash in `files` is right, every CSV has exactly the columns above, and `run_summary.json` has the fields of §3.5 | `S-FILE` |
+| 4 | While the study lock is on: `inputs_sha256` is not empty and every hash is in `approved_files.csv` | `S-LOCK` |
+
+The hashes find a damaged file. They do not stop someone who forges one on purpose. Opening is allowed while a run is in progress; the run goes on and its result can be shown afterwards.
+
 ## 4. Rules
 
 ### 4.1 Rules table
@@ -227,24 +296,26 @@ Words never used in the UI: "detects", "stolen", except in "Exposed does not mea
 | VW-01 | New code is in `src/viewer/` and `tests/` only, plus the three `pyproject.toml` edits of §5.3. No study module is edited, copied or monkeypatched except by VW-04 | request |
 | VW-02 | Streamlit is an optional extra. `import viewer.engine` must work without it; only `viewer/app.py` imports it | request |
 | VW-03 | The server binds to 127.0.0.1 only, with the flags of §5.2. The launcher has no option to change the address | request |
-| VW-04 | The worker process, and no other, sets `stitch.inputs.ALLOWED_TRIALS = (upload_id,)` and `score.inputs.ALLOWED_TRIALS = (upload_id,)` after VW-08 has passed. These two names are enough: `label` uses the stitcher's check, and the gate has no allowlist. Because the change is in memory, the stages run **inside the worker** by calling their `main([...])`; `python -m stitch` in a subprocess would not see it | request, 046 |
+| VW-04 | The worker process, and no other, sets `stitch.inputs.ALLOWED_TRIALS = (upload_id,)` and `score.inputs.ALLOWED_TRIALS = (upload_id,)` after VW-08 has passed. These two names are enough: `label` uses the stitcher's check, and the gate has no allowlist. Because the change is in memory, the stages run **inside the worker** by calling their `main([...])`; `python -m stitch` in a subprocess would not see it | 079 (amends 046) |
 | VW-05 | The launcher makes the session folder with `run_trial.dryrun.make_scratch(REPO, prefix="apviewer_")`, holds `owner.lock` locked (`msvcrt.locking`, one byte, non-blocking), starts Streamlit, and in `finally` stops the child (`run_trial.execute.kill_tree`) and deletes the folder with `run_trial.dryrun.delete_tree`. If something is left, it prints the path | request, DR-01, DR-05 |
 | VW-06 | At start the launcher lists `run_trial.dryrun.leftover_dirs(tempfile.gettempdir(), "apviewer_")`. A folder whose `owner.lock` can be locked belongs to a dead launcher: delete it and print one line. A folder that is locked, or has no `owner.lock`, is left alone and its path printed | DR-05, ATK-EV-25 |
 | VW-07 | Command text exists only in the files marked "deleted" in §3.1. On refusal or failure, all of them are deleted at once: by the worker in `finally`, and by the page when the worker process has ended or was stopped without a final state (code `F-UNEXPECTED` or `F-TIMEOUT`). After R7 the worker checks that none of them exists; if one does, the run fails with `F-CLEAN` and the whole upload folder is deleted | request |
 | VW-08 | First action of the worker, before it opens any file: refuse if `run_trial.checks.is_under(ws, REPO)` or `is_under(REPO, ws)`, or if `run_trial.checks.repo_refusal(ws)` returns text (this also catches a `data/` or `out/` that is a link into the repo). `ws/data` and `ws/out` are created empty by the page before the worker starts | request, RT-08 |
-| VW-09 | **Study lock.** `STUDY_LOCK = True` in `src/viewer/params.py`. While it is on, every EVTX in the zip must have its SHA-256 in `approved_files.csv`; one unknown file refuses the whole zip, before any event is parsed. There is no switch in the UI, no option and no environment variable. To turn it off, one commit sets `STUDY_LOCK = False` and `STUDY_LOCK_DECISION = "NNN"`; a test fails if the flag is False and `docs/decisions/NNN-*.md` does not exist | request, 019 |
-| VW-10 | `src/viewer/approved_files.csv` has columns `sha256,trial_id,host,channel` and one row per `data/manifest.csv` row whose trial is in `clock_offset.params.DEVELOPMENT_TRIALS` (126 rows, 126 distinct hashes today), sorted by all columns. `python -m viewer.approved --write` makes it; a test compares it with the manifest. It must not be in a folder named `data`: `.gitignore` would hide it | request |
+| VW-09 | **Study lock.** `STUDY_LOCK = True` in `src/viewer/params.py`. While it is on, every EVTX in the zip must have its SHA-256 in `approved_files.csv`; one unknown file refuses the whole zip, before any event is parsed. It also covers saved results (`S-LOCK`, §3.8). There is no switch in the UI, no option and no environment variable. **Only A may turn it off, after the final test run, in a new decision record.** The builder never does. To turn it off, one commit sets `STUDY_LOCK = False` and `STUDY_LOCK_DECISION = "NNN"`; a test fails if the flag is False and `docs/decisions/NNN-*.md` does not exist | request, 019 |
+| VW-10 | `src/viewer/approved_files.csv` has columns `sha256,trial_id,host,channel` and one row per log of the nine trials in `clock_offset.params.DEVELOPMENT_TRIALS`, and no other (owner): 126 rows, 126 distinct hashes, sorted by all columns, UTF-8, LF. A makes it (§0.1, F1); the builder commits it unchanged and never adds a row. It must not be in a folder named `data`: `.gitignore` would hide it | owner |
 | VW-11 | Only the hosts in `evtx_pipeline.trial_import.HOSTS` are accepted. The viewer checks this itself: the pipeline silently **ignores** a folder it cannot parse (`SRV01`), and accepts `ep-04` until the import, where it fails [P] | request |
 | VW-12 | The viewer checks that `dc01` is present. The pipeline does not: without dc01 it runs to the end with every clock uncorrected and 1 path instead of 5 [P] | request |
-| VW-13 | Clock offsets are measured over the range the run uses. The pre-check measures them over the whole range, for display and for the corrected span | 043 |
+| VW-13 | Clock offsets are measured over the range the run uses. P7 measures them over the whole range and writes the clock files; R1 measures again only for a chosen range and replaces them. For the whole range the second scan gives the same result files, and skipping it saves about 29 s on s05_t00 [P2] | 043 |
 | VW-14 | The page never shows an exception text, a stage message or a path. It shows the §6 message for the code. The worker captures stdout and stderr of every stage in memory, matches them to a code, and drops them | request |
 | VW-15 | `viewer.log` holds only: UTC time, upload id, step id, state, seconds, code. For an unexpected error also the exception type and `module:line`, never the exception text | request |
 | VW-16 | The page reads only the CSV columns named in §3.6. Log text used in DOT is escaped (`\` → `\\`, `"` → `\"`, line breaks → space). No log text goes through `unsafe_allow_html` or `st.markdown`; use `st.text` or `st.dataframe` | request |
 | VW-17 | One worker at a time. A second upload while one runs is refused with `U-BUSY` | – |
 | VW-18 | The `evaluate` and `run_trial.__main__` stages are never run; approved answer keys are never read | request |
+| VW-19 | The page shows `TOP_PATHS` rows first and can always show all; it states the total. Ranks come from the file, so tied paths have the same rank | owner, Correction J |
+| VW-20 | A saved result holds only the files and columns of §3.8. It is written only on a click, by the browser. The app never saves or opens one by itself and writes none in the repository | owner |
 
 ### 4.2 Stage calls
-`ws` = `<session>/up_<hex>`, `id` = `up_<hex>`, `hx` = `<hex>`. All calls were run in this order in the proof [P]. Imports:
+`ws` = `<session>/up_<hex>`, `id` = `up_<hex>`, `hx` = `<hex>`. All calls were run in this order [P], also with `prepare` and `run` as two processes [P2]. Imports:
 ```
 from data_layout import layout as L
 from evtx_pipeline.decoder import convert
@@ -265,20 +336,20 @@ from gate.__main__ import main as gate_main          # same for stitch, label, s
 | P4 Copy | `copied, ignored, errors = L.copy_all(ws/"staged", rows, ws/"data/raw")`; `L.append_manifest(ws/"data/raw", rows, ws/"data/manifest.csv")`. `errors` must be empty. Then delete `staged/` | `staged/` | `data/raw/up/<hx>/<host>/<channel>.evtx`, `data/manifest.csv` |
 | P5 Decode | `convert(ws/"data/raw/up"/hx, ws/"data/processed/jsonl"/id, command="viewer")` | raw EVTX | `manifest.json`, `parse_errors.jsonl`, `phase1_report.md`, `per_file/<host>/<channel>.jsonl` |
 | P6 Import | `run_trial_import(ws/"data/processed/jsonl"/id, "up", hx, co.db_path(ws, id), ws/"out/normalise")` | the P5 files | `data/processed/<id>.sqlite3`, `out/normalise/` |
-| P7 Clocks | the clock call below with the whole range. Then delete `data/raw` | DB, JSONL, `data/manifest.csv` | – |
+| P7 Clocks | the clock call below with the whole range, then the three clock writes. Then delete `data/raw` | DB, JSONL, `data/manifest.csv` | `data/processed/<id>.clock_offsets.csv`, `<id>.clock_changes.csv`, `out/clock_offset/<id>/` |
 | P8 Summary | `offs = clock_offset.correct.offsets_from_rows(res["rows"])`; `cspan = w.corrected_manifest_span(read_manifest_rows(ws, id), offs)` | – | `viewer/precheck.json` |
 
 **Phase `run`** (`python -m viewer.worker run --workspace <ws> --id <id> --start <utc> --end <utc>`, or no `--start`/`--end` for the whole range)
 
 | Step | Call | Reads | Writes |
 |---|---|---|---|
-| R1 Clocks | the clock call below with the chosen range, then the three clock writes | DB, JSONL, `data/manifest.csv` | `data/processed/<id>.clock_offsets.csv`, `<id>.clock_changes.csv`, `out/clock_offset/<id>/` |
+| R1 Clocks | Whole range: only `sha = co.load_trial(db)[1]`; the files of P7 stay. Chosen range: the clock call below with that range, then the three clock writes | DB, JSONL, `data/manifest.csv` | the P7 files, replaced (chosen range only) |
 | R2 Time range | the window call below | clock files | `data/trial_windows.csv` |
 | R3 Gate | `gate_main(["--trial", id, "--repo", str(ws)])` | DB, window, clock files | `out/gate/<id>/`: `triggers.csv`, `unmatched_remote.csv`, `dispositions.csv`, `supporting.csv`, `stats.json`, `report.md`, `run_info.json` |
 | R4 Stitch | VW-04, then `stitch_main([...same...])` | DB, window, clock files, `out/gate/<id>/` | `out/stitch/<id>/`: `links.csv`, `hop_artefacts.csv`, `hop_identity.csv`, `hops.csv`, `paths.csv`, `path_edges.csv`, `path_nodes.csv`, `stats.json`, `report.md`, `run_info.json` |
 | R5 Label | `label_main([...same...])` | DB, `out/gate/<id>/stats.json`, `out/stitch/<id>/` | `out/label/<id>/`: `event_labels.csv`, `node_labels.csv`, `hop_labels.csv`, `rules_manifest.csv`, `stats.json`, `report.md`, `run_info.json` |
 | R6 Score | `score_main([...same...])` | `out/stitch/<id>/`, `out/label/<id>/` | `out/score/<id>/`: `ranked_paths.csv`, `path_steps.csv`, `path_node_units.csv`, `hop_identity_values.csv`, `b0_ranked.csv`, `stats.json`, `report.md`, `run_info.json` |
-| R7 Evidence and clean-up | viewer code: write `event_refs.csv` and `run_summary.json`, then delete `data/processed/jsonl` and the database (`delete_tree`, `unlink`), then VW-07 | DB, `out/` | `viewer/event_refs.csv`, `viewer/run_summary.json` |
+| R7 Evidence and clean-up | viewer code: write `viewer/result/` (`results.collect`, §3.8), then delete `data/processed/jsonl` and the database (`delete_tree`, `unlink`), then VW-07 | DB, `out/` | `viewer/result/` (eight files) |
 
 Each `main` returns 0 on success and 2 on a refusal, with the reason on stderr. Any other return value or exception is a failure.
 
@@ -292,7 +363,7 @@ sp    = cs.span_from_window(win.start_utc, win.end_utc, None)
 hits  = cs.collect_export(ws, id, sp["lo_us"], sp["hi_us"])
 res   = co.compute_trial(id, events, span, sha, co.display_path(db, ws), sha_after,
                          shifts=cs.resolve_db_shifts(ws, id, events), export=hits, win=win)
-# the three writes, R1 only
+# the three writes, P7 and R1
 coo.write_text(co.offsets_path(ws, id), coo.csv_text(res["rows"], cp.OFFSETS_COLUMNS))
 coo.write_text(co.changes_path(ws, id), res["changes_text"])
 coo.write_outputs(co.out_dir(ws, id), co.trial_files(res))
@@ -350,6 +421,7 @@ More time means more background activity, and every remote logon becomes a candi
 
 - The attack path kept rank 1 in all seven attack trials, with the same score. These trials are lab runs, so this is **not** evidence for other logs. The UI must not say so.
 - Every added path scored 0 or 0.1667 and shares its rank with many others. Older admin activity (for example WinRM by `admin_it` on 2026-09-21) appears as real candidate paths.
+- In s04_t00 the two paths at rank 1 are different things: `svc_backup` is the planned attack hop, `admin_it` is the planned **benign** hop. The score does not separate them, and the page must not suggest that it does.
 - In S06 a benign path still has rank 1. A rank is only an order; it does not say that there was an attack.
 - **The late-clock refusal can be bypassed.** The pipeline refuses uncorrected clocks only when the range **starts** on or after 2026-10-26 (CO-17). A whole range that starts earlier passes, even if its last days are not corrected. The viewer therefore shows `W-CLOCK` whenever a host with events is `none` or `stale`.
 - Over a long range, a restart or a clock change drops all earlier clock evidence of that host. On all nine development trials the whole-range offsets were equal to the study offsets [M].
@@ -360,26 +432,40 @@ More time means more background activity, and every remote logon becomes a candi
 ### 5.1 `src/viewer/params.py`
 | Name | Value | Why | Sensitivity test? |
 |---|---|---|---|
-| `MAX_ZIP_MB` | 300 | The largest development trial is 49 MB zipped (769 MiB raw) | No |
-| `MAX_FILE_MB` | 1024 | Largest development log: 568 MiB | No |
-| `MAX_TOTAL_MB` | 2048 | About 2.7 × the largest development trial | No |
+| `MAX_ZIP_MB` | 100 | 2 × the s05_t00 zip (49.2 MiB) | No |
+| `MAX_FILE_MB` | 1024 | 1.8 × the largest log (568 MiB, `security` of ep-03 in s05_t00) | No |
+| `MAX_TOTAL_MB` | 1536 | 2 × the s05_t00 logs (770 MiB) | No |
 | `MAX_ENTRIES` | 200 | A full upload has at most 24 logs | No |
-| `DISK_FACTOR` | 6 | Peak use is about 4.3 × the raw logs (raw + JSONL at about 3.1 × + database); the rest is margin | No |
-| `WORKER_TIMEOUT_S` | 1800 per phase | Decode and import took 81–153 s for about 700 MB (ingest logs of s02_t01, s03_t01, s06_t01) | No |
+| `DISK_FACTOR` | 6 | Peak use was 4.2 × the raw logs (s05_t00: 3.2 GiB) [P2]; the rest is margin | No |
+| `WORKER_TIMEOUT_S` | 1800 per phase | 7 × the longest phase measured (s05_t00 `prepare`, 235 s) | No |
+| `MAX_SAVED_MB`, `MAX_SAVED_UNPACKED_MB` | 20, 50 | The five result CSVs of s05_t00 are 68 KiB before the columns are cut | No |
+| `TOP_PATHS` | 5 | Owner | No |
 | `STUDY_LOCK`, `STUDY_LOCK_DECISION` | `True`, `""` | VW-09 | No |
 | `SESSION_PREFIX` | `apviewer_` | VW-06 | No |
 
-No parameter of the study stages is set or changed.
+No parameter of the study stages is set or changed. 1 MB = 2^20 bytes everywhere.
+
+**Measured sizes and times [P2]** (A's PC, 12 threads, whole range, normal zip compression):
+
+| Trial | Logs | Raw | Zip | `prepare` | `run` | Total | Peak disk |
+|---|---|---|---|---|---|---|---|
+| s02_t00 | 9 | 44.6 MiB | 3.1 MiB | 14.7 s | 3.9 s | **19 s** | 174 MiB |
+| s04_t00 | 8 | 44.5 MiB | 3.3 MiB | 13.9 s | 3.8 s | **18 s** | 173 MiB |
+| s05_t00 | 20 | 770.3 MiB | 49.2 MiB | 234.9 s | 47.8 s | **283 s (4.7 min)** | 3.2 GiB |
+
+- s05_t00 in detail: unpack 3, identify 11, copy 14, decode 128, import 49, clocks 29; then clocks 29, gate 2, stitch 13, label 4, score under 1. With VW-13 the second clock step falls away, so expect about 4.2 minutes. Workers used at most 252 MiB of memory.
+- Not included: the browser upload, the checks 1–8 except unpacking and hashing, and step R7.
+- **The limits are based on s05_t00 because it is the largest upload there is.** By the sizes in the manifest it is the largest of all 63 trials (the next has 692 MiB), so the limits need no change when the lock is turned off.
 
 ### 5.2 Launcher
 `python -m viewer [--port 8501]` starts, with `sys.executable`:
 ```
 -m streamlit run <src/viewer/app.py>
   --server.address 127.0.0.1 --server.port <port> --server.allowedHosts 127.0.0.1
-  --server.headless true --server.maxUploadSize 300 --server.fileWatcherType none
+  --server.headless true --server.maxUploadSize 100 --server.fileWatcherType none
   --browser.gatherUsageStats false --client.showErrorDetails none --client.toolbarMode minimal
 ```
-The session folder is passed in the environment variable `APVIEWER_SESSION`. Streamlit 1.69.0 accepted all these flags on this machine, and `netstat` showed a listener on 127.0.0.1 only. `allowedHosts` limits WebSocket connections to that name (protection against DNS rebinding); without it any `Host` header is accepted. The refusal itself was not tested: VWT-60 does it. The launcher prints `http://127.0.0.1:<port>` (`localhost` will not work).
+The session folder is passed in the environment variable `APVIEWER_SESSION`. Streamlit 1.69.0 accepted all these flags on this machine (with 300 as the upload size; it is 100 now), and `netstat` showed a listener on 127.0.0.1 only. `allowedHosts` limits WebSocket connections to that name (protection against DNS rebinding); without it any `Host` header is accepted. The refusal itself was not tested: VWT-60 does it. The launcher prints `http://127.0.0.1:<port>` (`localhost` will not work).
 
 ### 5.3 `pyproject.toml`
 1. Add `"viewer"` to `[tool.setuptools] packages`.
@@ -411,6 +497,14 @@ Each message ends with its code in brackets. `{…}` = a value from `args`.
 | `U-UNREADABLE` | check 10 | A log from {host} is damaged and cannot be read. Export it again. |
 | `U-HOST-MISMATCH` | check 11 | A log in the folder {host} was recorded on another computer. Move it to the right folder. |
 | `U-RANGE` | page 1, R2 | The chosen time range is empty or outside the logs. |
+
+Refusals of **Open saved result** (§3.8):
+
+| Code | When | Message |
+|---|---|---|
+| `S-FILE` | check 1, 2, 3 | This is not a saved result of this app, or it is damaged. To open logs, use the Upload page. |
+| `S-VERSION` | check 2 | This result was saved by another version of the app and cannot be opened. |
+| `S-LOCK` | check 4 | This result was made from logs that are not on the approved list. It cannot be opened while the study is running. |
 
 ### 6.2 Pipeline refusals
 Every refusal the called code can raise. "Normal" = a user can cause it. "Internal" = only a bug, a full disk or someone changing the workspace can cause it.
@@ -471,39 +565,43 @@ Match the texts in the order of the table and per step. `P-CLOCK-LATE` is matche
 | No agent activity (ep-01 left out) | s02_t00 | Runs: 30 hops, 5 paths, rank 1 is ep-01>ep-02 with score 0.25 [P] | VWT-51 |
 | Host without Sysmon | dc01 in s04_t00 | `W-LOG-MISSING`, runs | VWT-41 |
 | Whole range starts before 2026-10-26 but ends later, host not corrected | any later upload | Runs with `W-CLOCK`, not refused | VWT-44 |
-| Upload DB has 6 events more than the study DB | s02_t00: Security 4616 and System 1, kept for new imports since decision 043 | Expected; no effect on any result file [P] | VWT-01 |
-| Two paths share rank 1 | s04_t00, s07_t00 | "1 (tied, 2 paths)" for both | VWT-31 |
+| Upload DB has more events than the study DB | s02_t00 +6, s04_t00 +4, s05_t00 +54, kept for new imports since decision 043 | Expected; no effect on any result file [P2] | VWT-01 |
+| Two paths share rank 1 | s04_t00 | "1 (tied, 2 paths)" for both; the next path has rank 3 | VWT-31 |
+| The first five rows end inside a tie | s04_t00 and s05_t00, whole range | "8 more paths share rank 3 …" (s04_t00), "… rank 2 …" (s05_t00) | VWT-36 |
+| A log zip is given to "Open saved result", or a saved result to "Upload" | – | `S-FILE`; `U-NO-EVTX` | VWT-39 |
 | Browser closed during a run | – | Worker ends, launcher deletes at exit | VWT-61 |
 | Account name with quotes or HTML | synthetic CSV | Shown as plain text, DOT stays valid | VWT-33 |
 
 ## 7. Acceptance tests
-Files: `tests/unit/test_viewer_*.py`. Tests that need `data/` or `out/` are marked `slow` and use `real_data.missing_input`. Page tests start with `pytest.importorskip("streamlit")` and use `streamlit.testing.v1.AppTest` (its `file_uploader` has `set_value((name, bytes, mime))`). Tests never write under `out/`; the root `conftest.py` guard checks it. Zips are built in `tmp_path` from `data/raw/<s0N>/<tNN>/`.
+Files: `tests/unit/test_viewer_*.py`. Tests that need `data/` or `out/` are marked `slow` and use `real_data.missing_input`. Page tests start with `pytest.importorskip("streamlit")` and use `streamlit.testing.v1.AppTest` (its `file_uploader` has `set_value((name, bytes, mime))`). Tests never write under `out/`; the root `conftest.py` guard checks it. Zips are built in `tmp_path` from `data/raw/<s0N>/<tNN>/` and deleted in teardown, together with every workspace. No test prints log content (§0.1). Real-data tests use s02_t00 and s04_t00; s05_t00 is used by hand only, because one run takes minutes.
 
 ### 7.1 (a) Same result as the study
-**VWT-01** Upload s02_t00, range = `start_utc` and `end_utc` of its row in `data/trial_windows.csv` (2026-09-24T05:23:09.194Z to 05:47:46.005Z). Compare every CSV of `out/{gate,stitch,label,score}/` (20 files) with the committed one:
-1. Map uids: key = (`source_relative_path`, `source_line`) in table `events` of both databases. Every study event must have a partner; the upload has exactly 6 more (Security 4616 ×3, System 1 ×3). The test reads the upload's database after R6, before R7 deletes it (call the engine with a test hook, or run the steps one by one).
-2. In the upload's files, replace each mapped uid, and replace `up_<hex>` by `s02_t00`.
-3. Ignore the column `window_source` of `triggers.csv` and `unmatched_remote.csv`.
-4. Split every cell at `;` and `|` and sort the parts. Compare the rows as a multiset.
+**VWT-01** For s02_t00 and s04_t00: upload with the study window (`start_utc`, `end_utc` of `window.row` in `out/gate/<trial>/stats.json`; s02_t00: 2026-09-24T05:23:09.194Z to 05:47:46.005Z). Compare every CSV of `out/{gate,stitch,label,score}/<trial>/` (20 files) with the upload's:
+1. Build a reference database from the same raw logs under the study's trial id, in the test's temp folder: `convert(<raw copy ending in s02/t00>, <jsonl>/s02_t00, command="viewer")`, then `run_trial_import(<jsonl>/s02_t00, "s02", "t00", <db>, <report dir>)`. Its uids are the study's uids [P2]. It takes about 11 s.
+2. Map uids: key = (`source_relative_path`, `source_line`) in table `events` of the reference and of the upload. Both hold the same keys (4661 events for s02_t00, 4332 for s04_t00). Read the upload's database after R6, before R7 deletes it (run the steps one by one).
+3. In the upload's files, replace each mapped uid, and replace `up_<hex>` by the trial id.
+4. Ignore the column `window_source` of `triggers.csv` and `unmatched_remote.csv`.
+5. Split every cell at `;` and `|` and sort the parts. Compare the rows as a multiset.
 
-Expected: all 20 files equal [P]. 27 hops, 4 paths, top score 0.583333333333. `ranked_paths.csv`, `paths.csv`, `path_nodes.csv` and `node_labels.csv` are equal even without steps 3 and 4. JSON and Markdown files are not compared; they hold hashes and times. Steps 3 and 4 are needed because events with the same time are ordered by uid.
+Expected: all 20 files equal, for both trials [P2]; it also held for s05_t00. s02_t00: 27 hops, 4 paths, top score 0.583333333333. s04_t00: 25 hops, 5 paths, two paths at rank 1 with 0.666666666667. JSON and Markdown files are not compared; they hold hashes and times. Steps 4 and 5 are needed because events with the same time are ordered by uid, and the uids differ.
 
 ### 7.2 (b) Whole range
 **VWT-02** Upload with the whole range. The attack path is the path that contains the planned attack hop (§3.6). The test prints its rank.
 
-| Trial | Hops | Paths | Attack path | Expected rank | Score |
-|---|---|---|---|---|---|
-| s02_t00 | 31 | 5 | ep-01>ep-02, svc_backup | 1, alone | 0.583333333333 [P] |
-| s04_t00 | 61 | 13 | ep-01>ep-02, svc_backup | 1, tie of 2 | 0.666666666667 [M] |
-| s07_t00 | 70 | 14 | ep-01>ep-02, svc_backup (two paths) | 1, tie of 2 | 0.666666666667 [M] |
+| Trial | How | Hops | Paths | Attack path | Expected rank | Score |
+|---|---|---|---|---|---|---|
+| s02_t00 | automatic | 31 | 5 | ep-01>ep-02, svc_backup | 1, alone | 0.583333333333 |
+| s04_t00 | automatic | 61 | 13 | ep-01>ep-02, svc_backup | 1, tie of 2 (the other is admin_it, planned benign) | 0.666666666667 |
+| s05_t00 | by hand, VWT-65 | 108 | 31 | ep-01>ep-02 and ep-02>ep-03, both planned hops | 1, alone | 0.655916132479 |
 
-For s02_t00 also: events loaded = events in range = 4661 [P]. The s04_t00 and s07_t00 values come from [M], not from an upload. If an upload gives other values, explain the difference before changing the test.
+All values are from uploads [P2]. For s02_t00 also: events loaded = events in range = 4661. If a value differs, explain the difference before changing the test.
 
 ### 7.3 (c) One test per refusal and warning
 | Test | Covers |
 |---|---|
 | VWT-10 … VWT-19 | `U-ZIP`, `U-ZIP-SIZE`, `U-ENTRIES`, `U-ENCRYPTED`, `U-PATH` (one case each: `../x`, `C:\x`, `/x`, `..\x`, symbolic link), `U-FILE-SIZE` (also with a false declared size), `U-TOTAL-SIZE`, `U-DISK`, `U-NO-EVTX`, `U-BUSY` |
 | VWT-20 … VWT-22 | `U-HOST`: `SRV01/`, `ep-04/`, no folder. **With the lock on** |
+| VWT-39 | `S-FILE` (not a zip, a log zip, one file missing, one extra, `../x`, one byte changed, one column added), `S-VERSION`, `S-LOCK` (one unknown hash; also an empty list) |
 | VWT-23 … VWT-28 | `U-NO-DC`, `U-LOCK` (one byte changed; assert that no parser was called), `U-DUPLICATE`, `U-UNREADABLE`, `U-HOST-MISMATCH`, `U-RANGE` |
 | VWT-29 | Every `P-` and `F-` code: feed each text of §6.2 to the matching function and check code and message. The texts are taken from the raised exceptions of the study code where a small input can cause them, not typed in again |
 | VWT-40 … VWT-46 | One per warning of §6.3 |
@@ -511,7 +609,7 @@ For s02_t00 also: events loaded = events in range = 4661 [P]. The s04_t00 and s0
 Limits are lowered with function arguments in tests; no test makes a 1 GB file. The functions take `approved` and the limits as arguments, so checks after the lock can be tested without a switch.
 
 ### 7.4 (d) No command text
-**VWT-03** After VWT-01's upload, collect from the study database every `command_line`, and from `field_values_json` every value whose key contains `CommandLine`, `ScriptBlock`, `Payload` or `ContextInfo` (events 1, 4688, 4697, 7045, 4103, 4104), longer than 15 characters and with a space (329 texts for s02_t00). None may appear, plain or JSON-escaped, in: every file left in the workspace, `viewer.log`, the captured output of the launcher and worker, and every element value on all four pages (AppTest). In the proof, `out/` held none [P].
+**VWT-03** After VWT-01's upload, collect from the upload's own database, before R7, every `command_line`, and from `field_values_json` every value whose key contains `CommandLine`, `ScriptBlock`, `Payload` or `ContextInfo` (events 1, 4688, 4697, 7045, 4103, 4104), longer than 15 characters and with a space (329 texts for s02_t00). None may appear, plain or JSON-escaped, in: every file left in the workspace, a saved result (unpacked), `viewer.log`, the captured output of the launcher and worker, and every element value on all four pages (AppTest). On a failure the test prints the number of hits and the file names, never the text. In the proofs, `out/` held none on all three trials (329, 275 and 8,497 texts) [P2].
 **VWT-04** The files marked "deleted" in §3.1 are gone after a success, a refusal at P6 and a kill during R4.
 **VWT-05** Static check: no viewer source file contains `SELECT *`, `command_line`, `raw_event`, `field_values_json`, `unsafe_allow_html` or `print(exc`.
 
@@ -521,50 +619,71 @@ Limits are lowered with function arguments in tests; no test makes a 1 GB file. 
 ### 7.6 Pages, safety and scenario check
 | Test | What must be true |
 |---|---|
-| VWT-30 | Every `full` path is listed; the list equals `ranked_paths.csv` in number and order |
-| VWT-31 | Ties are shown; score parts × weights add up to the score |
+| VWT-30 | With "Show all" on, every `full` path is listed; the list equals `out/score/<id>/ranked_paths.csv` in number and order |
+| VWT-31 | Tied paths show the same rank, and the next rank is skipped (s04_t00: 1, 1, 3); score parts × weights add up to the score |
 | VWT-32 | Each event uid of the selected path resolves in `event_refs.csv` |
 | VWT-33 | DOT escaping |
 | VWT-34 | The forbidden words of §3.6 (page 4) and §3.7 appear on no page |
 | VWT-35 | Scenario check gives the table below |
+| VWT-36 | s04_t00, whole range: five rows at first, "Showing 5 of 13 paths", the tie sentence with 8 paths; after the switch, 13 rows. With 5 paths or fewer there is no switch |
+| VWT-37 | Save, delete the upload, open: pages 3 and 4 show the same values as before, and no worker process was started |
+| VWT-38 | A saved result has exactly the eight files and the columns of §3.8 |
 | VWT-60 | The launcher's command has the address 127.0.0.1 and no option changes it; a running server listens on no other address and refuses a WebSocket request with a foreign `Host` header |
 | VWT-61 | The session folder is gone after a normal stop; after a hard kill the next start deletes it; a folder of a running launcher is kept |
-| VWT-62 | `approved_files.csv` equals the manifest rows of `DEVELOPMENT_TRIALS`; lock flag and decision file agree |
+| VWT-62 | `approved_files.csv` has 126 rows, 126 distinct hashes and exactly the trials of `DEVELOPMENT_TRIALS`; where `data/manifest.csv` exists (A's PC), it equals those manifest rows. Lock flag and decision file agree |
 | VWT-63 | The worker refuses a workspace inside the repo, and one whose `out/` is a junction into it (`F-REPO`) |
 | VWT-64 | In a process that does not run the worker, `stitch.inputs.ALLOWED_TRIALS` is unchanged after an upload |
 
-Scenario check, from the committed `out/` (study window):
+**VWT-65 Full-size upload through a real browser** (step 3, by hand; AppTest does not use the browser or the network). Make a zip of `data/raw/s05/t00/` (about 49 MiB), start `python -m viewer`, and upload it in a normal browser. It passes when:
+1. all 20 files pass the study lock, which proves that every byte arrived unchanged, and page 1 shows 20 logs: dc01 3, ep-01 5, ep-02 6, ep-03 6, with three `W-LOG-MISSING` (dc01 WinRM and PowerShell, ep-01 WinRM);
+2. the whole range gives 108 hops and 31 paths, and rank 1 is one path with 3 hops and score 0.655916132479;
+3. no `F-TIMEOUT` occurs, the page keeps updating, and it can be reloaded during the run;
+4. **Save result** and **Open saved result** work with this result;
+5. a file of 101 MiB is refused, by Streamlit or by `U-ZIP-SIZE`, and no worker starts;
+6. after Ctrl-C no `apviewer_*` folder is left.
+
+Write into the commit message: seconds for browser upload, `prepare` and `run`, and the highest memory use of the Streamlit process from Task Manager. More than 10 minutes in total, or more than 1 GB of memory, is reported to A before step 4.
+
+Scenario check, from the saved `out/` (study window). The builder has the first three rows. The others use `missing_input`, so they are skipped on the builder's PC and run on A's. To cover their three cases everywhere, the builder also writes small made-up CSV files for: other source host (S03), a planned hop that is missing (S07), no attack planned (S06).
 
 | Trial | Step | Result | Best path |
 |---|---|---|---|
-| s02_t00, s02_t01 | s02-h1 | found | rank 1 |
-| s03_t00, s03_t01 | s03-h1 | found, other source host (planned ep-02, seen ep-01) | rank 1 |
+| s02_t00 | s02-h1 | found | rank 1 |
 | s04_t00 | s04-B-h1 / s04-A-h1 (benign) | found / found | rank 1, tie of 2 |
 | s05_t00 | s05-h1, s05-h2 | found, found | rank 1, contains 2 of 2 |
-| s07_t00 | s07-h-x / s07-h-y | found / **not found** | rank 1, tie of 2, contains 1 of 2 |
-| s06_t00, s06_t01 | both benign steps | planned benign hop, found | none shown |
+| s02_t01 (A) | s02-h1 | found | rank 1 |
+| s03_t00, s03_t01 (A) | s03-h1 | found, other source host (planned ep-02, seen ep-01) | rank 1 |
+| s07_t00 (A) | s07-h-x / s07-h-y | found / **not found** | rank 1, tie of 2, contains 1 of 2 |
+| s06_t00, s06_t01 (A) | both benign steps | planned benign hop, found | none shown |
 
-## 8. OPEN questions
-Only the owner can answer these. The builder uses the default until then, except where it says "blocks".
+## 8. Questions
 
+### 8.1 Answered by the owner (2026-12-27)
+| # | Question | Answer |
+|---|---|---|
+| Q1 | Owner and approver | A. The builder is A's friend |
+| Q2 | In-memory allowlist change | Approved, only in the viewer's worker process and only for that upload's `up_<hex>` id: decision [079](../decisions/079-viewer-in-memory-allowlist.md) |
+| Q3 | Files for the builder | Logs and saved `out/` results of s02_t00, s04_t00 and s05_t00, by USB. Never committed, uploaded or shared; deleted after the project (§0.1) |
+| Q4 | Approved list | Only the 9 current development trials |
+| Q5 | Study lock | Only A may turn it off, after the final test run, in a new decision record |
+| Q6 | S03 | Keep "found, other source host". The plan file is not changed |
+| Q7 | Demo | s05_t00 first, then s04_t00; s02_t00 for tests. Assessment in §11.1 |
+| Q8 | Second time range | A new upload is acceptable |
+| Q9 | Original proof | Not needed |
+
+### 8.2 OPEN questions
 | # | Question | Options | Default | Needs council? |
 |---|---|---|---|---|
-| Q1 | Who is the stage owner, and who approves this spec? | – | **Blocks step 1** | No |
-| Q2 | Do you approve changing the allowlist in memory for one upload id? Decision 046 asks for your approval and an amendment. | Approve, with a new decision record / refuse | **Blocks step 1** | Your call: 046 was an owner instruction |
-| Q3 | How does your friend get the files of §0.1, which are not in git? Are they allowed to hold them? They contain command lines and lab account names. | Copy by hand / build on your PC | **Blocks the real-data tests** | No |
-| Q4 | Which trials go on the approved list? | The 9 of `DEVELOPMENT_TRIALS` / also s01_t01, s04_t01, s05_t01, s07_t01 | The 9 | No |
-| Q5 | Who may turn the study lock off, and is "after the final test run" the moment it is written, or after the report is handed in? | – | Nobody; the lock stays on | No |
-| Q6 | S03 is shown as "found, other source host". Is that acceptable in the demo, or should `intended_steps.json` be corrected (a separate task)? | Keep / correct the file | Keep | If corrected |
-| Q7 | Which trial is the demo? | s02_t00 (one clear path) / s04_t00 (two tied paths) / s05_t00 (3 hops, but 769 MiB and about 2 minutes) | s02_t00, then s04_t00 | No |
-| Q8 | A second range on the same logs needs a new upload, because the logs are deleted after scoring. Is that acceptable? | Yes / keep the database until the upload is deleted | Yes | No |
-| Q9 | Do you still have `upload_poc.py`? If it does something this spec does not, say so before step 1. | – | Ignored | No |
+| Q10 | May the friend's Claude Code read the content of the handed-over files? What it reads goes to an outside service, and Q3 says "never uploaded". | No, it only runs tests that print counts and ids / yes, for `out/` results only | No | No |
+| Q11 | May the builder commit while the 16 existing tests of §0.1 fail on their PC? CLAUDE.md says "do not commit if the suite fails". | Yes, exactly those 16, and A runs the full suite before accepting a step / also hand over the study databases | Yes | No |
 
 ## 9. Out of scope
 - Any host other than the four; any log type other than EVTX; live collection.
 - Evaluation, precision, recall, F1, tuning, or any use of approved answer keys or t02–t10.
 - Changing scores, weights, rules or the order table; a score threshold or filter.
 - Several users, login, remote access, Docker, hosting.
-- Keeping results after exit; export to PDF or CSV.
+- Export to PDF or for other programs; the saved result of §3.8 is only for this app.
+- A second time range on the same upload (a new upload is needed).
 - Showing command lines, script text or raw events, even on request.
 
 ## 10. Evidence
@@ -582,21 +701,54 @@ Python 3.13.5, evtx 0.15.0. Zip of the 9 s02_t00 logs (44 MiB, 4 MB zipped), run
 
 - Without the VW-04 change the stitcher refused the upload ("is not a development trial"), so the change is needed.
 - Deleting `staged/`, `data/raw` and the zip right after the import changed nothing in the study-window run.
-- Seconds: map 0.2, copy 0.1, manifest 0.3, decode 3.6, import 2.4, clock scan 0.5, gate 0.2, stitch 0.4, label 0.3, score under 0.1. For about 700 MB, earlier ingest logs show 61–112 s for decode and 20–41 s for import.
-- **Not proven:** the split into two worker processes, a 700 MB upload through the browser, and every page.
+- Sizes and times: use §5.1, which was measured later under the final design.
 
 ### 10.2 In-memory runs [M]
 Gate, stitch, label and score functions on the nine development databases with the whole export range, clocks measured over that range, and the range cut by the window call of §4.2; nothing written. The study-window columns of §4.4 are the committed `out/` files. The top score was the same in both windows on all nine. Clock offsets, uncertainties and statuses were equal to the study files on all nine, with the full export scan.
 
+### 10.3 Second proof [P2]
+2026-12-27, same Python and evtx. A normal zip of each trial's logs, then `prepare` and `run` as two separate processes with the calls of §4.2, one trial at a time. Workspaces deleted afterwards; `src/`, `tests/`, `out/`, `ground_truth/` and `data/processed/` unchanged.
+
+| Trial | Study window: hops / paths | CSV files equal to `out/` | Whole range: hops / paths | Rank 1, whole range |
+|---|---|---|---|---|
+| s02_t00 | 27 / 4 | 20 of 20 | 31 / 5 | 0.583333333333, alone |
+| s04_t00 | 25 / 5 | 20 of 20 | 61 / 13 | 0.666666666667, tie of 2 |
+| s05_t00 | 44 / 8 | 20 of 20 | 108 / 31 | 0.655916132479, alone |
+
+- The comparison used only files of the pack in §0.1. The reference databases rebuilt from the raw logs gave every study uid unchanged on all three trials.
+- Skipping the second clock scan for the whole range (VW-13) gave identical CSV files on s04_t00 under one fixed upload id.
+- **Friend setup:** a fresh clone of `interface` with F2–F7 in place, existing full suite: 4,755 passed, 1,699 skipped, 1 expected failure, and the 16 failures of §0.1. The same 16 tests pass on A's PC. None of them is in the fast suite.
+
+**Not proven:** every page, the browser upload (VWT-65), saving and opening a result, and the refusal of a foreign `Host` header (VWT-60).
+
 ## 11. Build steps
-One session each. Do them in order; stop when a done-check fails. Commit after each step, never push. Run `python -m pytest -m "not slow"` before each commit and the full `python -m pytest` before the last commit of each step. Only one agent edits `src/` at a time.
+One session each. Do them in order; stop when a done-check fails. Commit after each step, never push. Run `python -m pytest -m "not slow"` before each commit and the full `python -m pytest` before the last commit of each step; on the builder's PC read the result as in §0.1. Only one agent edits `src/` at a time. The files each step needs are in §0.1.
 
 | Step | Build | Done when |
 |---|---|---|
-| **1 Engine** | Decision record for Q2. `pyproject.toml` (§5.3). `src/viewer/`: `__init__.py`, `params.py`, `approved.py` + `approved_files.csv`, `zipcheck.py` (§4.3), `engine.py` (§4.2), `messages.py` (§6), `worker.py` | `python -m viewer.worker` runs both phases on a s02_t00 workspace. VWT-01, 02, 04, 05, 06, 10–18, 20–29, 40–46, 50, 51, 62–64 pass; VWT-03 passes for files and logs. Streamlit is not imported |
-| **2 Result page** | `results.py` (reads the CSVs, no Streamlit), `graph.py` (DOT), `app.py` with page 3 only, fed from a finished workspace | VWT-30–34 pass. Page 3 opened by hand on a finished s02_t00 workspace shows 5 paths for the whole range, and rank 1 has 3 score parts that add up |
-| **3 Upload page** | `__main__.py` (launcher), pages 1 and 2, delete button, polling | VWT-19, 60, 61 pass; VWT-03 passes for pages 1–3. By hand: a s02_t00 zip goes from upload to result in the browser; a zip with an added `SRV01/` folder shows `U-HOST`; after Ctrl-C no `apviewer_*` folder is left |
-| **4 Scenario check** | `scenario.py` (no Streamlit), page 4 | VWT-34, 35 pass; VWT-03 passes for page 4. S01 is disabled, S06 shows no attack |
-| **5 Demo** | `docs/study/viewer/demo.md`: start command, zip to use, what to click, what to say, how to stop. One timed run with a large trial (s05_t00 or s02_t01) if the owner has given the files | The full suite passes with `REQUIRE_REAL_DATA=1` on a machine with the files. Someone who did not build it follows `demo.md` from start to finish. The large run ends without `F-TIMEOUT`; its time is written in `demo.md`. Then `/stage-review` |
+| **1 Engine** | `pyproject.toml` (§5.3). `src/viewer/`: `__init__.py`, `params.py`, `approved_files.csv` (F1), `zipcheck.py` (§4.3), `engine.py` (§4.2), `messages.py` (§6), `results.py` with `collect` only (§3.8), `worker.py` | `python -m viewer.worker` runs both phases on a s02_t00 workspace. VWT-01, 02, 04, 05, 06, 10–18, 20–29, 40–46, 50, 51, 62–64 pass; VWT-03 passes for files and logs. Streamlit is not imported |
+| **2 Result page** | `results.py`: read, save and open (no Streamlit); `graph.py` (DOT); `app.py` with page 3 only, fed from a finished workspace, with top 5, "Show all", "Save result" and "Open saved result" | VWT-30–34 and 36–39 pass (VWT-37 for page 3). Page 3 opened by hand on a finished s02_t00 workspace shows 5 paths for the whole range, and rank 1 has 3 score parts that add up |
+| **3 Upload page** | `__main__.py` (launcher), pages 1 and 2, delete button, polling | VWT-19, 60, 61 pass; VWT-03 passes for pages 1–3. **VWT-65 (full-size upload in a real browser) passes.** By hand: a s02_t00 zip goes from upload to result in the browser; a zip with an added `SRV01/` folder shows `U-HOST`; after Ctrl-C no `apviewer_*` folder is left |
+| **4 Scenario check** | `scenario.py` (no Streamlit), page 4 | VWT-34, 35 pass, VWT-37 also for page 4; VWT-03 passes for page 4. S01 is disabled, S06 shows no attack |
+| **5 Demo** | `docs/study/viewer/demo.md`: start command, the order of §11.1, what to click, what to say, how to stop, and what to do if the live run fails. Two saved results, s05_t00 and s04_t00 (whole range), given to A by USB and never committed | Someone who did not build it follows `demo.md` from start to finish, once with the live run and once with only the saved results. Its text has no log content beyond hosts, accounts and the numbers of this spec. A runs `REQUIRE_REAL_DATA=1 python -m pytest` on A's PC and it passes. Then `/stage-review` |
 
-**Before step 1 the owner answers Q1, Q2 and Q3 of §8.**
+### 11.1 Demo order
+**s05_t00 is the best story and a poor live run.** Keep it first, but show it from the saved result.
+
+Why it is a good example: it is the only development trial with two planned moves in a row (ep-01 to ep-02 by SMB, then ep-02 to ep-03 by WinRM), both are found, and its path is alone at rank 1 out of 31.
+
+Why it is poor to run live:
+- **It takes 4 to 5 minutes** (§5.1). A shorter time range does not help, because all logs are decoded first.
+
+What the presenter must be ready to explain:
+- **The path has 3 hops, but only 2 were planned.** The first, `admin_it` from ep-01 to ep-02 at 07:05:12, is background activity (spec [05_score](05_score.md) §6). It joins the path because it reaches ep-02 before the move to ep-03.
+- That hop has no source session (tier D) and is "Not exposed". So the whole path shows weakest tier D and IdentityCoherence 2/3, although both planned hops are tier B or better and exposed.
+- 12 paths share rank 2. The first ones in the list are WinRM sessions by `admin_it` on 2026-09-21, three weeks before this attack.
+
+Order:
+1. Before the audience arrives, start the app and upload s05_t00, so that the run finishes in the background.
+2. Show s05_t00: the finished live run, or **Open saved result** if it is not ready or failed.
+3. Then upload s04_t00 live. If the s05_t00 run is still going, press **Delete this upload** first, because only one run is allowed at a time (VW-17). It takes about 20 seconds and shows the limit of the score: the attack hop and a benign admin hop share rank 1.
+4. If anything fails, open the saved s04_t00 result.
+
+**Before step 1:** A approves this version of the spec and hands over F1–F5. Q10 and Q11 have defaults and block nothing.
