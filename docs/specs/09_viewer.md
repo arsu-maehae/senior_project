@@ -1,6 +1,6 @@
 # Stage spec: 09_viewer
 
-**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** draft; owner answers Q1–Q11 merged; A is still reviewing, not approved · **Last updated:** 2026-12-27
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27) · **Last updated:** 2026-12-27
 
 Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
@@ -9,7 +9,7 @@ Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P
 ## 0. Before you build
 
 ### 0.1 What the builder needs
-Two approvals: A approves this version of the spec (still open, see the status line), and A has approved the in-memory allowlist change (done, decision [079](../decisions/079-viewer-in-memory-allowlist.md)). Do not start step 1 before the first.
+Two approvals, both given on 2026-12-27: A approved this spec, and A approved the in-memory allowlist change (decision [079](../decisions/079-viewer-in-memory-allowlist.md)).
 
 `data/` and `out/` are in `.gitignore`, so a clone does **not** contain the files below. A hands them over by USB. Put each at the same path in the clone, where git ignores it (F1 is the exception).
 
@@ -699,7 +699,7 @@ Scenario check, from the saved `out/` (study window). The builder has the first 
 | Q11 | May the builder commit while existing tests fail on their PC? | Yes, but only for the exact 16 tests named in §0.1. Any other failure blocks the commit. A runs the full suite on A's PC before accepting each step |
 
 ### 8.2 OPEN questions
-None. A's approval of this version is still open.
+None.
 
 ## 9. Out of scope
 - Any host other than the four; any log type other than EVTX; live collection.
@@ -775,4 +775,4 @@ Order:
 3. Then upload s04_t00 live. If the s05_t00 run is still going, press **Delete this upload** first, because only one run is allowed at a time (VW-17). It takes about 20 seconds and shows the limit of the score: the attack hop and a benign admin hop share rank 1.
 4. If anything fails, open the saved s04_t00 result.
 
-**Before step 1:** A approves this version of the spec and hands over F1–F5.
+**Before step 1:** A hands over F1–F5.
