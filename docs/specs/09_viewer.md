@@ -1,6 +1,6 @@
 # Stage spec: 09_viewer
 
-**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** draft; owner answers Q1–Q9 merged, waiting for A's approval of this version · **Last updated:** 2026-12-27
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** draft; owner answers Q1–Q11 merged; A is still reviewing, not approved · **Last updated:** 2026-12-27
 
 Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
@@ -41,11 +41,36 @@ Tested in this form: 126 rows, 126 distinct hashes, and all 37 files of F2, F4 a
 
 **Rules for F2–F7 (owner, 2026-12-27).** They contain command lines and lab account names.
 - Never commit, upload or share them, or a zip, database or saved result made from them. Never `git add -f`.
-- A coding assistant sends what it reads to an outside service. It must therefore not open, print or quote the content of F2–F7 or of a workspace. It runs the tests, and tests print only counts, codes, file names, column names and ids, also when they fail (Q10).
+- A coding assistant sends what it reads to an outside service. The builder's Claude Code must therefore **not open or print the contents of the logs or results**: not F2–F7, not a workspace, not a saved result (owner, Q10). It only runs tests, and the tests print only counts, codes, file names, column names and ids, also when they fail. A person may look at the pages in the browser; no screenshot or copied text of them goes to the assistant.
+- When a test fails, pytest prints the compared values, and these can be log content. The builder's Claude Code therefore runs every slow or full suite only in this form, which shows test names and results but no values:
+  `python -m pytest -v --tb=no -rN --disable-warnings`
+  Every viewer test that reads F2–F7 is marked `slow`, so the fast suite, and the hook that runs it after each edit, never reads them.
 - Viewer tests delete their workspaces in teardown, because pytest keeps old temp folders.
 - After the project, delete: F2–F7, all zips made from them, all saved results, `%TEMP%\apviewer_*` and `%TEMP%\pytest-of-<user>`.
 
-**Test suite on the builder's PC.** Without the study databases, 16 existing slow tests **fail** instead of being skipped. This is not a viewer fault; all 16 pass on A's PC. They are in `test_answer_key.py` (14: `test_ak21_clearing_reviewed_on_background_hop_blocks`, `test_ak21_confirmed_attack_hop_changed_to_unconfirmed_blocks`, `test_ak21_excluded_hop_skips_status_and_review_rules`, `test_ak21_excluded_without_reason_blocks_and_with_reason_stops_blocking`, `test_ak21_hop_without_valid_role_blocks_lock_even_if_excluded` ×2, `test_ak21_invalid_role_value_blocks`, `test_akt19_move_vs_dump_tolerance` ×6, `test_s06_no_dump_everywhere_all_identity_zero`), `test_score_real.py` (`test_target_only_hops_get_an_identity_value`) and `test_trial_window.py` (`test_gta06_runs_on_the_raw_basis_and_never_writes_the_real_window_file`). On this PC "the full suite passes" means: no failure except these 16 (Q11). Do not edit these tests. Do not set `REQUIRE_REAL_DATA=1` there; A runs that.
+**Test suite on the builder's PC.** Without the study databases, 16 existing slow tests **fail** instead of being skipped. This is not a viewer fault; all 16 pass on A's PC. The owner allows a commit while these fail, and **only these exact 16** (Q11):
+```
+tests/unit/test_answer_key.py::test_ak21_clearing_reviewed_on_background_hop_blocks
+tests/unit/test_answer_key.py::test_ak21_confirmed_attack_hop_changed_to_unconfirmed_blocks
+tests/unit/test_answer_key.py::test_ak21_excluded_hop_skips_status_and_review_rules
+tests/unit/test_answer_key.py::test_ak21_excluded_without_reason_blocks_and_with_reason_stops_blocking
+tests/unit/test_answer_key.py::test_ak21_hop_without_valid_role_blocks_lock_even_if_excluded[False]
+tests/unit/test_answer_key.py::test_ak21_hop_without_valid_role_blocks_lock_even_if_excluded[True]
+tests/unit/test_answer_key.py::test_ak21_invalid_role_value_blocks
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[-4-1-True]
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[-6-1-False]
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[0-1-True]
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[30-0-False]
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[4-1-True]
+tests/unit/test_answer_key.py::test_akt19_move_vs_dump_tolerance[6-0-False]
+tests/unit/test_answer_key.py::test_s06_no_dump_everywhere_all_identity_zero
+tests/unit/test_score_real.py::test_target_only_hops_get_an_identity_value
+tests/unit/test_trial_window.py::test_gta06_runs_on_the_raw_basis_and_never_writes_the_real_window_file
+```
+- Any other failure or error blocks the commit, also another parameter of the same tests. The fast suite must pass completely.
+- Do not edit, skip or deselect these tests, and do not add a test to the list. Only A may change it.
+- Do not set `REQUIRE_REAL_DATA=1` on the builder's PC.
+- **A runs the full suite on A's PC before accepting each step.** There, none of the 16 may fail. The next step starts only after A has accepted the last one.
 
 ### 0.2 Changes to the fixed decisions
 Nine points of the request cannot work literally or need a reading. This spec uses the smallest change for each.
@@ -670,12 +695,11 @@ Scenario check, from the saved `out/` (study window). The builder has the first 
 | Q7 | Demo | s05_t00 first, then s04_t00; s02_t00 for tests. Assessment in §11.1 |
 | Q8 | Second time range | A new upload is acceptable |
 | Q9 | Original proof | Not needed |
+| Q10 | May the builder's Claude Code read the handed-over files? | No. It must not open or print the contents of the logs or results. It only runs tests that print counts and ids (§0.1) |
+| Q11 | May the builder commit while existing tests fail on their PC? | Yes, but only for the exact 16 tests named in §0.1. Any other failure blocks the commit. A runs the full suite on A's PC before accepting each step |
 
 ### 8.2 OPEN questions
-| # | Question | Options | Default | Needs council? |
-|---|---|---|---|---|
-| Q10 | May the friend's Claude Code read the content of the handed-over files? What it reads goes to an outside service, and Q3 says "never uploaded". | No, it only runs tests that print counts and ids / yes, for `out/` results only | No | No |
-| Q11 | May the builder commit while the 16 existing tests of §0.1 fail on their PC? CLAUDE.md says "do not commit if the suite fails". | Yes, exactly those 16, and A runs the full suite before accepting a step / also hand over the study databases | Yes | No |
+None. A's approval of this version is still open.
 
 ## 9. Out of scope
 - Any host other than the four; any log type other than EVTX; live collection.
@@ -722,7 +746,7 @@ Gate, stitch, label and score functions on the nine development databases with t
 **Not proven:** every page, the browser upload (VWT-65), saving and opening a result, and the refusal of a foreign `Host` header (VWT-60).
 
 ## 11. Build steps
-One session each. Do them in order; stop when a done-check fails. Commit after each step, never push. Run `python -m pytest -m "not slow"` before each commit and the full `python -m pytest` before the last commit of each step; on the builder's PC read the result as in §0.1. Only one agent edits `src/` at a time. The files each step needs are in §0.1.
+One session each. Do them in order; stop when a done-check fails. Commit after each step, never push. Run `python -m pytest -m "not slow"` before each commit and the full suite, in the form of §0.1, before the last commit of each step; on the builder's PC, only the 16 tests named in §0.1 may fail. After each step A runs the full suite on A's PC and accepts the step before the next one starts. Only one agent edits `src/` at a time. The files each step needs are in §0.1.
 
 | Step | Build | Done when |
 |---|---|---|
@@ -751,4 +775,4 @@ Order:
 3. Then upload s04_t00 live. If the s05_t00 run is still going, press **Delete this upload** first, because only one run is allowed at a time (VW-17). It takes about 20 seconds and shows the limit of the score: the attack hop and a benign admin hop share rank 1.
 4. If anything fails, open the saved s04_t00 result.
 
-**Before step 1:** A approves this version of the spec and hands over F1–F5. Q10 and Q11 have defaults and block nothing.
+**Before step 1:** A approves this version of the spec and hands over F1–F5.
