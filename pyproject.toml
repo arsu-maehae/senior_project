@@ -11,6 +11,7 @@ dependencies = ["evtx>=0.13.1", "pyyaml>=6.0"]  # pyyaml: Sigma rule files of sr
 
 [project.optional-dependencies]
 test = ["pytest"]
+viewer = ["streamlit>=1.69,<2"]
 
 [tool.setuptools]
 # Every pipeline package under src/, plus evtx_pipeline, which keeps its folder under src/parsing_normalization/.
@@ -19,6 +20,7 @@ test = ["pytest"]
 packages = [
     "answer_key", "clock_offset", "data_layout", "gate", "lab_common", "log_check", "stitch",
     "trial_window", "x10_validate", "evtx_pipeline", "evaluate", "label", "score", "run_trial",
+    "viewer",
 ]
 
 [tool.setuptools.package-dir]
@@ -29,3 +31,4 @@ packages = [
 answer_key = ["*.json"]
 label = ["rules/*.yml", "rules/manifest.csv"]
 score = ["order_table.json"]
+viewer = ["approved_files.csv"]
