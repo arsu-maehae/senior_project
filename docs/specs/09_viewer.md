@@ -776,3 +776,45 @@ Order:
 4. If anything fails, open the saved s04_t00 result.
 
 **Before step 1:** A hands over F1–F5.
+
+## 12. Build log
+
+### Step 1: Engine (2026-12-27)
+Built by the builder on branch `interface`, after A approved the spec: `pyproject.toml` (§5.3) and `src/viewer/` with `params.py`, `approved_files.csv`, `zipcheck.py`, `engine.py`, `messages.py`, `results.py` (`collect` only) and `worker.py`. 162 new tests. The study lock is on. No study module was changed.
+
+**Check results on the builder's PC**
+
+| Check | Result |
+|---|---|
+| `python -m viewer.worker` runs both phases on s02_t00 | Pass, 18 s |
+| VWT-01 | Pass: 20 of 20 CSV files equal to `out/` for s02_t00 and s04_t00 |
+| VWT-02 | Pass: s02_t00 31 hops, 5 paths, attack path alone at rank 1; s04_t00 61 hops, 13 paths, attack path at rank 1 in a tie of 2 |
+| VWT-03, files, log and worker output | Pass |
+| VWT-04, 05, 06 | Pass |
+| VWT-10–18, 20–29 | Pass |
+| VWT-40–46, 50, 51 | Pass |
+| VWT-62 | Pass, but the comparison with `data/manifest.csv` is skipped here; it runs on A's PC |
+| VWT-63, 64 | Pass |
+| Streamlit is not imported | Pass |
+| Full suite, 6,640 tests | 4,923 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+Not run: a full run on s05_t00, and the full suite on A's PC (§0.1).
+
+**Differences from the spec, accepted by A**
+1. **Exit codes.** `F-CLEAN` deletes the folder that holds `status.json`, and `F-REPO` must not write there. The worker therefore reports these two only by exit code: 4 for `F-CLEAN`, 5 for `F-REPO`. The page of step 3 must read them.
+2. **Damaged logs.** Some give `W-EMPTY` instead of `U-UNREADABLE`; see the open item below.
+3. **Code matching (§6.2).** The label step (R5) can also give gate-output and time-range codes, because it repeats those checks. A full disk reported by SQLite also gives `F-DISK`.
+4. **Time range.** `U-RANGE` is also checked at the start of R1, before the clocks are measured again, not only in R2.
+5. **`run_summary.json`.** `seconds` ends at R6, because R7 is still running when the file is written.
+
+**Smaller readings of the spec, not in the first report, for A to check**
+1. The clean-up does not touch a workspace that leads into the repository, because it could delete study data there.
+2. The size of the zip is checked before the zip is opened.
+3. An event uid that is named in an output but missing in the database stops the run (`F-UNEXPECTED`) instead of being left out.
+4. `messages.py` already holds the texts of the saved-result codes and `U-BUSY`; their behaviour comes in steps 2 and 3.
+5. Built and tested with Python 3.13.0; the proof used 3.13.5.
+
+### Open items
+| # | Item | Fix before |
+|---|---|---|
+| B1 | **A damaged log with a valid header can give `W-EMPTY` instead of `U-UNREADABLE`.** The run then continues without that log. Seen with made-up files: cut off or garbage before the end of the first 64 KB chunk, or a wrong checksum in the header of that chunk. A complete first chunk of garbage is refused correctly. Cause: the parser returns no record and no error, so `build_mapping` says "no records". While the study lock is on, such a file is refused with `U-LOCK`, because its hash is not on the approved list | **The study lock is ever turned off** (VW-09) |
