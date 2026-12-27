@@ -798,7 +798,9 @@ Built by the builder on branch `interface`, after A approved the spec: `pyprojec
 | Streamlit is not imported | Pass |
 | Full suite, 6,640 tests | 4,923 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
 
-Not run: a full run on s05_t00, and the full suite on A's PC (§0.1).
+Not run: a full run on s05_t00.
+
+**Accepted by A (2026-12-28)**, including the five smaller readings below. Full suite on A's PC: 6,638 passed, 0 failed, 1 skipped, 1 xfailed.
 
 **Differences from the spec, accepted by A**
 1. **Exit codes.** `F-CLEAN` deletes the folder that holds `status.json`, and `F-REPO` must not write there. The worker therefore reports these two only by exit code: 4 for `F-CLEAN`, 5 for `F-REPO`. The page of step 3 must read them.
@@ -807,12 +809,44 @@ Not run: a full run on s05_t00, and the full suite on A's PC (§0.1).
 4. **Time range.** `U-RANGE` is also checked at the start of R1, before the clocks are measured again, not only in R2.
 5. **`run_summary.json`.** `seconds` ends at R6, because R7 is still running when the file is written.
 
-**Smaller readings of the spec, not in the first report, for A to check**
+**Smaller readings of the spec, accepted by A**
 1. The clean-up does not touch a workspace that leads into the repository, because it could delete study data there.
 2. The size of the zip is checked before the zip is opened.
 3. An event uid that is named in an output but missing in the database stops the run (`F-UNEXPECTED`) instead of being left out.
 4. `messages.py` already holds the texts of the saved-result codes and `U-BUSY`; their behaviour comes in steps 2 and 3.
 5. Built and tested with Python 3.13.0; the proof used 3.13.5.
+
+### Step 2: Result page (2026-12-28)
+Built by the builder on branch `interface`: `results.py` (read, save, open), `graph.py` (DOT text) and `app.py` with page 3 only. 95 new tests. The study lock is on. No study module was changed.
+
+**Check results on the builder's PC**
+
+| Check | Result |
+|---|---|
+| VWT-30 | Pass: s02_t00 5 paths, s04_t00 13 paths, same order as `ranked_paths.csv` |
+| VWT-31 | Pass: s04_t00 shows ranks 1, 1, 3; score parts × weights add up to the score for all 18 paths |
+| VWT-32 | Pass: every event of every path resolves |
+| VWT-33 | Pass |
+| VWT-34, page 3 | Pass |
+| VWT-36 | Pass: "Showing 5 of 13 paths", 8 more paths share rank 3, 13 rows after the switch; no switch on s02_t00 |
+| VWT-37, page 3 | Pass on s02_t00 and s04_t00; no process was started |
+| VWT-38 | Pass |
+| VWT-39 | Pass |
+| VWT-03, page 3 and saved result (due in step 3) | Pass |
+| Page 3 on a finished s02_t00 workspace, whole range: 5 paths, 3 score parts that add up | Pass in the automatic page test. The look by hand is done by the builder, not by the coding assistant (§0.1) |
+| Full suite, 6,735 tests | 5,018 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+Row selection and both switches were also tried in a real browser, with a made-up result. Saving and opening were tested only with AppTest, not in a real browser.
+
+**Differences from the spec and readings, for A to check**
+1. **Sidebar.** It has only the page "Result", the lock state and "Close this result". "Delete this upload" comes with step 3.
+2. **File name of a saved result.** The time in it is `created_utc` of the result, not the time of the click. The same result always gets the same name.
+3. **Opening.** All checks run in memory and `open_<hex>/` is written only after the last one, so a refused file never reaches the disk. A full disk gives `F-DISK`.
+4. **Check 3 is stricter.** `S-FILE` is also given when the tables do not fit together, for example a hop or event that is missing, or a score that is not a number.
+5. **"Draw all listed paths".** A hop that is in two paths counts once. An edge names every tier its hops have, for example "tier B/D · 3 hops".
+6. **Additions to page 3.** A "Used for" column beside each event, a note that event times are as logged on each host, and a total row under the score parts.
+7. **Event times have no date**, as in the example of §3.6. An LSASS read or a logon can be from an earlier day than the hop, and the page does not show that.
+8. **A fresh result that cannot be read** gives `F-UNEXPECTED`. A missing session folder gives a text without a code, because §6 has none for it.
 
 ### Open items
 | # | Item | Fix before |

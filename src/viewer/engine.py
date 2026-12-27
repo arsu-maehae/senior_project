@@ -40,8 +40,8 @@ from trial_window import window as w
 from . import params, results, zipcheck
 from .messages import CHANNEL_NAMES, STEPS, Stop, match
 
-__all__ = ["REPO", "Context", "Identified", "STEP_FUNCS", "new_workspace", "repo_problem", "private_paths",
-           "clean_private", "discard", "close_stopped", "new_status", "read_status", "write_status", "identify_logs",
+__all__ = ["REPO", "Context", "Identified", "STEP_FUNCS", "new_workspace", "touches_repo", "repo_problem",
+           "private_paths", "clean_private", "discard", "close_stopped", "new_status", "read_status", "write_status", "identify_logs",
            "log_warnings", "clock_warnings", "clock_facts", "check_range", "clock_step", "window_step"]
 
 UPLOAD_ID = re.compile(r"up_[0-9a-f]{12}")
@@ -85,9 +85,14 @@ def new_workspace(session: Path, upload_id: str | None = None) -> Path:
     return ws
 
 
+def touches_repo(folder: Path) -> bool:
+    """True when the folder lies in the repository or the repository in it."""
+    return is_under(folder, REPO) or is_under(REPO, folder)
+
+
 def repo_problem(ws: Path) -> bool:
     """VW-08: the workspace and the repository must lie apart, and ``data/`` and ``out/`` must not lead into it."""
-    return is_under(ws, REPO) or is_under(REPO, ws) or repo_refusal(ws, REPO) is not None
+    return touches_repo(ws) or repo_refusal(ws, REPO) is not None
 
 
 def private_paths(ws: Path, upload_id: str) -> list[Path]:

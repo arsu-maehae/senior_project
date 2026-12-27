@@ -26,12 +26,13 @@ from evtx_pipeline.trial_import import HOSTS
 from . import params
 from .messages import Stop
 
-__all__ = ["Limits", "Entry", "Checked", "check_zip", "unpack", "check_lock", "load_approved"]
+__all__ = ["Limits", "Entry", "Checked", "check_zip", "unpack", "check_lock", "load_approved", "BAD_ZIP",
+           "open_entry"]
 
 _CHUNK = 1 << 20
 _FOLDER_CHARS = 40
 # What the zip and inflate code raises on a damaged or odd file. OSError is not listed: it can be a full disk.
-_BAD_ZIP = (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError,
+BAD_ZIP = (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError,
             ValueError, OverflowError, struct.error)
 
 
@@ -76,11 +77,11 @@ def _zip_errors() -> Iterator[None]:
     """Turn every error of a damaged zip into ``U-ZIP``."""
     try:
         yield
-    except _BAD_ZIP as exc:
+    except BAD_ZIP as exc:
         raise Stop("U-ZIP") from exc
 
 
-def _open(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> IO[bytes]:
+def open_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> IO[bytes]:
     """Open an entry so that reading can go past its declared size; the caller counts and stops.
 
     WHY a changed copy: zipfile silently stops at the declared size, so a false one would not be noticed (check 8)."""
@@ -136,7 +137,7 @@ def check_zip(path: Path, limits: Limits, free_bytes: int) -> Checked:
         for info in infos:
             if _name(info).endswith("/"):
                 continue                                            # a folder entry is not a file
-            with _open(zf, info) as fh:
+            with open_entry(zf, info) as fh:
                 is_log = fh.read(len(L.EVTX_MAGIC)) == L.EVTX_MAGIC
             if is_log:
                 logs.append(info)
@@ -158,7 +159,7 @@ def unpack(path: Path, checked: Checked, staged: Path, limits: Limits) -> list[s
             dest = staged / entry.host / f"{n}.evtx"
             dest.parent.mkdir(parents=True, exist_ok=True)
             digest, size = hashlib.sha256(), 0
-            with _open(zf, entry.info) as src, open(dest, "xb") as out:
+            with open_entry(zf, entry.info) as src, open(dest, "xb") as out:
                 while chunk := src.read(_CHUNK):
                     size += len(chunk)
                     total += len(chunk)

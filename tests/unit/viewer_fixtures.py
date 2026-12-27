@@ -6,6 +6,8 @@ Zips and workspaces are made in pytest temp folders and deleted by the caller in
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import os
 import re
@@ -97,3 +99,169 @@ def split_cell(text: str) -> tuple[str, ...]:
 
 def copy_file(src: Path, dest: Path) -> None:
     shutil.copyfile(src, dest)
+
+
+# ---------------------------------------------------------------- made-up result folder (section 3.8)
+
+HASH = "a" * 64                                       # the one input of a made-up result
+MADE_WEIGHTS = {"w1": 0.5, "w2": 0.25, "w3": 0.25}
+
+
+def uid(n: int) -> str:
+    return f"{n:064x}"
+
+
+def seal(files: dict[str, str], /, **head) -> dict[str, str]:
+    """Put a ``result.json`` with the right hashes on the seven other files; ``head`` overrides its fields."""
+    rest = {n: t for n, t in files.items() if n != "result.json"}
+    body = {"format": "apviewer-result-1", "upload_id": "up_0123456789ab", "created_utc": "2026-12-28T10:15:00Z",
+            "lock_on": True, "inputs_sha256": [HASH], "weights": MADE_WEIGHTS,
+            "files": {n: hashlib.sha256(t.encode("utf-8")).hexdigest() for n, t in rest.items()}}
+    return {**rest, "result.json": json.dumps({**body, **head})}
+
+
+def made_result(ranks: Sequence[tuple[int, int]] = ((1, 1), (2, 1)), *, account: str = "svc_made",
+                source: str = "ep-01", names: str = "made.exe", low: float = 1.0, high: float = 1.0,
+                warnings: Sequence[Mapping] = ()) -> dict[str, str]:
+    """The eight files of a made-up result: one path per (rank, tie_size); path 1 has two hops, the others one."""
+    from viewer import results
+    rows: dict[str, list[dict]] = {n: [] for n in results.RESULT_COLUMNS}
+    refs, hop_no = [], 0
+    for n, (rank, tie) in enumerate(ranks, start=1):
+        hops = []
+        for k in range(2 if n == 1 else 1):
+            hop_no += 1
+            hop, first, second = f"H{hop_no:03d}", uid(2 * hop_no), uid(2 * hop_no + 1)
+            hops.append(hop)
+            rows["hops.csv"].append({
+                "hop_id": hop, "source_host": source if k == 0 else "ep-02", "target_host": f"ep-0{k + 2}",
+                "source_ip": "192.0.2.1", "first_utc_corrected": f"2026-09-24T05:{hop_no:02d}:45.911549Z",
+                "protocol": "smb", "member_accounts": f"{account};{account}", "member_logon_uids": f"{first}|{second}"})
+            rows["links.csv"] += [
+                {"hop_id": hop, "link_rank": "", "method": "target_only", "confidence_tier": "D", "candidate_count": "0",
+                 "time_delta_ms": "", "account_match": "none", "source_session_account": "",
+                 "supporting_event_uids": ""}] if k else [
+                {"hop_id": hop, "link_rank": r, "method": "source_4648", "confidence_tier": t, "candidate_count": "2",
+                 "time_delta_ms": "12", "account_match": "direct", "source_session_account": account,
+                 "supporting_event_uids": second} for r, t in (("2", "C"), ("1", "B"))]
+            rows["hop_artefacts.csv"].append({"hop_id": hop, "names": names, "event_uids": first})
+            rows["hop_identity_values.csv"].append(
+                {"hop_id": hop, "account": account, "value": "1", "identity_status": "exposed",
+                 "deciding_dump_event_uids": second, "open_session_uids": first})
+            refs += [{"event_uid": u, "host": "ep-02", "channel": "Security", "event_id": "4624", "record_id": hop_no,
+                      "event_utc": "2026-09-24T05:42:45.911549Z"} for u in (first, second)]
+        length = 1 / rank
+        rows["ranked_paths.csv"].append({
+            "path_id": f"P{n:03d}", "rank": rank, "tie_size": tie, "score": f"{0.5 * length + 0.25 * 0.5 + 0.25:.12f}",
+            "length_score": f"{length:.12f}", "node_score": "0.500000000000", "identity_coherence": "1.000000000000",
+            "identity_low": f"{low:.12f}", "identity_high": f"{high:.12f}", "n_hops": len(hops),
+            "hop_ids": ";".join(hops), "hosts": ";".join(f"{source}>ep-0{k + 2}" for k in range(len(hops))),
+            "technique_sequence": "T1021.002>T1569.002", "best_tier_min": "D" if n == 1 else "B",
+            "clock_unreliable": "1" if n == 2 else "0"})
+    clock = [{"host": h, "status": "ok", "offset_ms": 1, "offset_unc_ms": 2, "n_pairs": 3, "host_has_events": True}
+             for h in ("dc01", "ep-01")]
+    summary = {"upload_id": "up_0123456789ab",
+               "window": {"start_utc": "2026-09-24T05:00:00.000000Z", "end_utc": "2026-09-24T06:00:00.000000Z",
+                          "source": "viewer_whole_range"},
+               "clock": clock, "counts": {"events_loaded": 50, "events_in_window": 40, "hops": hop_no,
+                                          "paths": len(ranks)},
+               "seconds": {"P1": 0.1}, "warnings": list(warnings), "lock_on": True}
+    return seal({"run_summary.json": json.dumps(summary),
+                 "event_refs.csv": results._csv_text(refs, results.REF_COLUMNS),
+                 **{n: results._csv_text(r, results.RESULT_COLUMNS[n]) for n, r in rows.items()}})
+
+
+def write_result(folder: Path, files: Mapping[str, str]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+    return folder
+
+
+def zip_result(files: Mapping[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+def finished_upload(session: Path, files: Mapping[str, str]) -> Path:
+    """A session folder with one finished upload that holds the given result."""
+    from viewer import engine
+    ws = engine.new_workspace(session)
+    status = engine.new_status(ws.name, "run")
+    status.update(state="done")
+    engine.write_status(ws, status)
+    write_result(ws / "viewer/result", files)
+    return ws
+
+
+# ---------------------------------------------------------------- pages (AppTest)
+
+APP = REPO / "src/viewer/app.py"
+
+
+def open_page(monkeypatch, session: Path):
+    """The viewer's page on a session folder, run once. No server and no browser."""
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("APVIEWER_SESSION", str(session))
+    return AppTest.from_file(str(APP), default_timeout=60).run()
+
+
+def table(at, column: str):
+    """The first table on the page that has this column."""
+    return next(d for d in at.dataframe if column in d.value.columns)
+
+
+def select_path(at, row: int):
+    """Select a row of the path table, as a click does."""
+    at.session_state[table(at, "Rank").key] = {"selection": {"rows": [row], "columns": [], "cells": []}}
+    return at.run()
+
+
+def shown(at) -> list[str]:
+    """What the page's main part shows: texts, tables, graph and switches, in page order per kind."""
+    main = at.main
+    kinds = ("title", "subheader", "text", "caption", "markdown", "error", "info", "warning")
+    return [str(e.value) for k in kinds for e in getattr(main, k)] + [
+        d.value.to_csv(index=False) for d in main.dataframe] + [
+        g.proto.spec for g in main.get("graphviz_chart")] + [t.label for t in main.toggle]
+
+
+def _strings(node) -> Iterable[str]:
+    if isinstance(node, str):
+        yield node
+    elif hasattr(node, "ListFields"):
+        for _field, value in node.ListFields():
+            yield from _strings(value)
+    elif isinstance(node, Mapping):
+        for k, v in node.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif not isinstance(node, (bytes, int, float)) and hasattr(node, "__iter__"):
+        for v in node:
+            yield from _strings(v)
+
+
+def page_strings(at) -> list[str]:
+    """Every text of every element that is sent to the browser, sidebar included, and every table cell."""
+    out = [s for node in at._tree if getattr(node, "proto", None) is not None for s in _strings(node.proto)]
+    for d in at.dataframe:
+        out += [*map(str, d.value.columns), *(str(c) for row in d.value.itertuples(index=False) for c in row)]
+    return out
+
+
+FORBIDDEN = re.compile(r"detect|stolen|attacker|probability|reduces false positives|evaluation|accuracy|precision|"
+                       r"recall|\bF1\b", re.I)
+ALLOWED = ("Exposed does not mean stolen", "It is not a probability", "it is not a probability")
+
+
+def forbidden_words(at) -> list[str]:
+    """VWT-34: the words of sections 3.6 (page 4) and 3.7 found on the page."""
+    found = []
+    for text in page_strings(at):
+        for ok in ALLOWED:
+            text = text.replace(ok, "")
+        found += FORBIDDEN.findall(text)
+    return sorted(set(found))

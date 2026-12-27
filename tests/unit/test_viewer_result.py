@@ -1,0 +1,253 @@
+"""Reading, saving and opening a result, and the graph text (spec 09_viewer sections 3.6, 3.8): VWT-31, VWT-32,
+VWT-33, VWT-38, VWT-39. Every result here is made up; real ones are in ``test_viewer_page_real.py``."""
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import warnings
+import zipfile
+
+import pytest
+
+import viewer_fixtures as vf
+from viewer import graph, messages, params, results, zipcheck
+from viewer.messages import Stop
+
+OK = frozenset({vf.HASH})
+
+
+def opened(tmp_path, data: bytes, **options) -> str:
+    """The code of a refused opening; checks that no ``open_*`` folder is left."""
+    with pytest.raises(Stop) as e:
+        results.open_saved(data, tmp_path, options.pop("approved", OK), **options)
+    assert list(tmp_path.iterdir()) == []
+    assert e.value.code in messages.message(e.value.code, e.value.args_)
+    return e.value.code
+
+
+# ---------------------------------------------------------------- VWT-38, VWT-37 (files)
+
+def test_vwt38_save_and_open_give_the_same_eight_files(tmp_path):
+    files = vf.made_result()
+    data = results.save(vf.write_result(tmp_path / "fresh", files))
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert sorted(z.namelist()) == sorted(results.RESULT_FILES) and z.testzip() is None
+    folder = results.open_saved(data, tmp_path, OK)
+    assert folder.name == "result" and results.OPEN_ID.fullmatch(folder.parent.name) and folder.parent.parent == tmp_path
+    assert {p.name: p.read_bytes().decode("utf-8") for p in folder.iterdir()} == files
+    a, b = results.read(tmp_path / "fresh"), results.read(folder)
+    assert (a.head, a.summary, a.paths, a.hops, a.links, a.refs) == (b.head, b.summary, b.paths, b.hops, b.links, b.refs)
+
+
+def test_the_real_approved_list_is_a_valid_argument(tmp_path):
+    approved = zipcheck.load_approved()
+    files = vf.seal(vf.made_result(), inputs_sha256=sorted(approved)[:3])
+    assert results.open_saved(vf.zip_result(files), tmp_path, approved).is_dir()
+
+
+# ---------------------------------------------------------------- VWT-39
+
+def test_vwt39_not_a_zip_and_a_log_zip(tmp_path):
+    log_zip = vf.write_zip(tmp_path / "logs.zip", [("dc01/a.evtx", vf.fake_evtx())])
+    data = log_zip.read_bytes()
+    log_zip.unlink()
+    assert opened(tmp_path, b"no zip") == opened(tmp_path, b"") == opened(tmp_path, data) == "S-FILE"
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "path", "folder", "twice"])
+def test_vwt39_entry_names(tmp_path, change):
+    files = vf.made_result()
+    if change == "missing":
+        del files["links.csv"]
+    if change == "extra":
+        files["notes.txt"] = "x"
+    if change in ("path", "folder"):
+        files[{"path": "../links.csv", "folder": "result/links.csv"}[change]] = files.pop("links.csv")
+    data = vf.zip_result(files)
+    if change == "twice":
+        buf = io.BytesIO(data)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(buf, "a") as z:
+                z.writestr("links.csv", files["links.csv"])
+        data = buf.getvalue()
+    assert opened(tmp_path, data) == "S-FILE"
+
+
+def test_vwt39_one_changed_byte_in_every_file(tmp_path):
+    files = vf.made_result()
+    codes = {n: opened(tmp_path, vf.zip_result({**files, n: files[n][:-2] + "~" + files[n][-1]})) for n in files}
+    assert codes == dict.fromkeys(files, "S-FILE")
+
+
+def test_vwt39_damaged_zip_data(tmp_path):
+    data = bytearray(vf.zip_result(vf.made_result()))
+    data[60] ^= 0xFF                                                       # inside the first compressed entry
+    assert opened(tmp_path, bytes(data)) == "S-FILE"
+
+
+@pytest.mark.parametrize("name", list(results.RESULT_COLUMNS) + ["event_refs.csv"])
+def test_vwt39_one_column_added(tmp_path, name):
+    files = vf.made_result()
+    lines = files[name].splitlines()
+    files[name] = "\n".join([lines[0] + ",command", *(x + ",x" for x in lines[1:])]) + "\n"
+    assert opened(tmp_path, vf.zip_result(vf.seal(files))) == "S-FILE"
+
+
+def summary_with(**change) -> dict[str, str]:
+    files = vf.made_result()
+    files["run_summary.json"] = json.dumps({**json.loads(files["run_summary.json"]), **change})
+    return vf.seal(files)
+
+
+BAD = {
+    "summary field missing": lambda: vf.seal({**vf.made_result(), "run_summary.json": "{}"}),
+    "summary no object": lambda: vf.seal({**vf.made_result(), "run_summary.json": "[]"}),
+    "unknown warning": lambda: summary_with(warnings=[{"code": "W-OTHER", "args": {}}]),
+    "warning without its value": lambda: summary_with(warnings=[{"code": "W-CLOCK", "args": {}}]),
+    "count is text": lambda: summary_with(counts={"events_loaded": "x", "events_in_window": 1, "hops": 1, "paths": 1}),
+    "result no object": lambda: {**vf.made_result(), "result.json": "[]"},
+    "result no json": lambda: {**vf.made_result(), "result.json": "{"},
+    "very deep json": lambda: {**vf.made_result(), "result.json": "[" * 200_000},
+    "no format": lambda: vf.seal(vf.made_result(), format=None),
+    "other format": lambda: vf.seal(vf.made_result(), format="something"),
+    "weights missing": lambda: vf.seal(vf.made_result(), weights={"w1": 1}),
+    "weight is no number": lambda: vf.seal(vf.made_result(), weights={"w1": 1, "w2": 1, "w3": float("nan")}),
+    "hash list no list": lambda: vf.seal(vf.made_result(), inputs_sha256="a"),
+    "created no time": lambda: vf.seal(vf.made_result(), created_utc="yesterday"),
+    "file hash missing": lambda: vf.seal(vf.made_result(), files={}),
+}
+
+
+@pytest.mark.parametrize("case", list(BAD))
+def test_s_file_when_a_field_is_missing_or_of_the_wrong_kind(tmp_path, case):
+    assert opened(tmp_path, vf.zip_result(BAD[case]())) == "S-FILE"
+
+
+@pytest.mark.parametrize("name,old,new", [
+    ("ranked_paths.csv", "P001,1,", "P001,first,"), ("ranked_paths.csv", "H001;H002", "H001;H099"),
+    ("ranked_paths.csv", "0.500000000000", "nan"), ("event_refs.csv", vf.uid(2), vf.uid(999)),
+    ("links.csv", "H001,1,", "H099,1,"), ("hops.csv", "H002,", "H001,")])
+def test_s_file_when_the_tables_do_not_fit_together(tmp_path, name, old, new):
+    files = vf.made_result()
+    assert old in files[name]
+    files[name] = files[name].replace(old, new, 1)
+    assert opened(tmp_path, vf.zip_result(vf.seal(files))) == "S-FILE"
+
+
+def test_vwt39_encrypted_and_size_limits(tmp_path):
+    data = vf.zip_result(vf.made_result())
+    flagged = bytearray(data)
+    flagged[data.rindex(b"PK\x01\x02") + 8] |= 1
+    assert opened(tmp_path, bytes(flagged)) == "S-FILE"
+    assert opened(tmp_path, data, max_zip=len(data) - 1) == "S-FILE"
+    total = sum(len(t.encode()) for t in vf.made_result().values())
+    assert opened(tmp_path, data, max_unpacked=total - 1) == "S-FILE"
+    assert results.open_saved(data, tmp_path, OK, max_zip=len(data), max_unpacked=total).is_dir()
+
+
+def test_vwt39_a_false_declared_size_is_counted_while_reading(tmp_path):
+    files = vf.made_result()
+    files["links.csv"] += "x" * 300_000
+    data = bytearray(vf.zip_result(vf.seal(files)))
+    at = next(i for i in range(len(data)) if data[i:i + 4] == b"PK\x01\x02"
+              and data[i + 46:i + 46 + 9] == b"links.csv")
+    data[at + 24:at + 28] = (10).to_bytes(4, "little")
+    assert opened(tmp_path, bytes(data), max_unpacked=100_000) == "S-FILE"
+
+
+def test_vwt39_version_and_lock(tmp_path):
+    made = vf.made_result()
+    assert opened(tmp_path, vf.zip_result(vf.seal(made, format="apviewer-result-2"))) == "S-VERSION"
+    good = vf.zip_result(made)
+    assert opened(tmp_path, good, approved=frozenset()) == "S-LOCK"
+    assert opened(tmp_path, vf.zip_result(vf.seal(made, inputs_sha256=[vf.HASH, "b" * 64]))) == "S-LOCK"
+    assert opened(tmp_path, vf.zip_result(vf.seal(made, inputs_sha256=[]))) == "S-LOCK"
+    assert results.open_saved(good, tmp_path, None).is_dir()                       # None = the lock is off
+    assert params.STUDY_LOCK is True
+
+
+def test_vwt39_a_saved_result_given_to_upload(tmp_path):
+    path = tmp_path / "upload.zip"
+    path.write_bytes(vf.zip_result(vf.made_result()))
+    with pytest.raises(Stop) as e:
+        zipcheck.check_zip(path, zipcheck.Limits(), 1 << 40)
+    assert e.value.code == "U-NO-EVTX"
+
+
+def test_a_full_disk_leaves_no_open_folder(tmp_path, monkeypatch):
+    def full(*_a, **_k):
+        raise OSError(28, "x")
+    monkeypatch.setattr(results, "_write_files", full)
+    assert opened(tmp_path, vf.zip_result(vf.made_result())) == "F-DISK"
+
+
+# ---------------------------------------------------------------- VWT-31, VWT-32 on a made-up result
+
+def test_vwt31_parts_times_weights_give_the_score(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result([(1, 2), (1, 2), (3, 1)])))
+    for path in r.paths:
+        parts = results.score_parts(r, path)
+        assert [p[0] for p in parts] == ["LengthScore", "NodeScore", "IdentityCoherence"]
+        assert abs(sum(p[3] for p in parts) - float(path["score"])) < 1e-9
+
+
+def test_vwt32_events_of_a_hop_by_use(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result()))
+    got = results.hop_events(r, "H001")
+    assert [(use, ref["event_uid"]) for use, ref in got] == [
+        ("Remote logon", vf.uid(2)), ("Remote logon", vf.uid(3)), ("Link to the source session", vf.uid(3)),
+        ("Service or file", vf.uid(2)), ("LSASS read", vf.uid(3)), ("Open session", vf.uid(2))]
+
+
+def test_links_come_in_rank_order_with_blank_ranks_last_and_the_best_tier_counts(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result()))
+    assert [x["link_rank"] for x in r.links["H001"]] == ["1", "2"]
+    assert (r.tier("H001"), r.tier("H002")) == ("B", "D")
+
+
+# ---------------------------------------------------------------- VWT-33 and the graph
+
+NASTY = ('a"b', "a\\", 'x" -> "y', "two\r\nlines", "<b>bold</b>", "a\x00b", "a\\n;{}[]")
+
+
+@pytest.mark.parametrize("name", NASTY)
+def test_vwt33_dot_escaping(tmp_path, name):
+    quoted = graph.quote(name)
+    body = quoted[1:-1]
+    assert quoted[0] == quoted[-1] == '"' and not any(c in body for c in "\r\n\x00")
+    assert body.replace("\\\\", "").replace('\\"', "").count('"') == 0
+    assert body.replace("\\\\", "").replace('\\"', "").count("\\") == 0
+    clean = name.replace("\r\n", " ").replace("\x00", " ")
+    assert body.replace("\\\\", "\0").replace('\\"', '"').replace("\0", "\\") == clean
+
+
+def test_graph_of_one_path(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result(account='ma"de')))
+    dot = graph.path_dot(r, r.paths[0])
+    assert dot.count("->") == 2 and dot.count("{") == dot.count("}") == 1
+    assert 'label="1. smb · ma\\"de · tier B"' in dot and 'label="2. smb · ma\\"de · tier D"' in dot
+    assert "dashed" not in dot
+
+
+def test_graph_unknown_source_is_a_dashed_node(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result(source="")))
+    dot = graph.path_dot(r, r.paths[0])
+    assert dot.count('label="unknown source"') == 1 and dot.count("dashed") == 1
+
+
+def test_graph_of_all_paths_draws_equal_edges_once_with_a_count(tmp_path):
+    r = results.read(vf.write_result(tmp_path / "r", vf.made_result([(1, 1), (2, 2), (2, 2)])))
+    dot = graph.paths_dot(r, r.paths)
+    assert dot.count("->") == 2 and 'label="smb · svc_made · tier B · 3 hops"' in dot
+    assert 'label="smb · svc_made · tier D"' in dot
+    assert graph.paths_dot(r, r.paths[1:]).count("->") == 1
+
+
+def test_reading_a_folder_with_a_missing_file_is_an_error(tmp_path):
+    folder = vf.write_result(tmp_path / "r", vf.made_result())
+    shutil.copy(folder / "hops.csv", tmp_path / "x")
+    (folder / "hops.csv").unlink()
+    with pytest.raises((OSError, ValueError)):
+        results.read(folder)
