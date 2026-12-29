@@ -122,8 +122,9 @@ def seal(files: dict[str, str], /, **head) -> dict[str, str]:
 
 def made_result(ranks: Sequence[tuple[int, int]] = ((1, 1), (2, 1)), *, account: str = "svc_made",
                 source: str = "ep-01", names: str = "made.exe", low: float = 1.0, high: float = 1.0,
-                warnings: Sequence[Mapping] = ()) -> dict[str, str]:
-    """The eight files of a made-up result: one path per (rank, tie_size); path 1 has two hops, the others one."""
+                warnings: Sequence[Mapping] = (), zero_from: int = 10 ** 6) -> dict[str, str]:
+    """The eight files of a made-up result: one path per (rank, tie_size); path 1 has two hops, the others one. Each
+    hop has two events, and the second was logged a day earlier. Paths from rank ``zero_from`` on score 0."""
     from viewer import results
     rows: dict[str, list[dict]] = {n: [] for n in results.RESULT_COLUMNS}
     refs, hop_no = [], 0
@@ -148,15 +149,17 @@ def made_result(ranks: Sequence[tuple[int, int]] = ((1, 1), (2, 1)), *, account:
             rows["hop_identity_values.csv"].append(
                 {"hop_id": hop, "account": account, "value": "1", "identity_status": "exposed",
                  "deciding_dump_event_uids": second, "open_session_uids": first})
-            refs += [{"event_uid": u, "host": "ep-02", "channel": "Security", "event_id": "4624", "record_id": hop_no,
-                      "event_utc": "2026-09-24T05:42:45.911549Z"} for u in (first, second)]
-        length = 1 / rank
+            refs += [{"event_uid": u, "host": "ep-02", "channel": "Security", "event_id": "4624",
+                      "record_id": 100 * hop_no + k, "event_utc": t} for k, (u, t) in enumerate([
+                          (first, "2026-09-24T05:42:45.911549Z"), (second, "2026-09-23T23:59:59.5Z")])]
+        length, found = 1 / rank, rank < zero_from
         rows["ranked_paths.csv"].append({
-            "path_id": f"P{n:03d}", "rank": rank, "tie_size": tie, "score": f"{0.5 * length + 0.25 * 0.5 + 0.25:.12f}",
-            "length_score": f"{length:.12f}", "node_score": "0.500000000000", "identity_coherence": "1.000000000000",
+            "path_id": f"P{n:03d}", "rank": rank, "tie_size": tie, "score": f"{found * (0.5 * length + 0.25 * 0.5 + 0.25):.12f}",
+            "length_score": f"{found * length:.12f}", "node_score": f"{found * 0.5:.12f}",
+            "identity_coherence": f"{found * 1:.12f}",
             "identity_low": f"{low:.12f}", "identity_high": f"{high:.12f}", "n_hops": len(hops),
             "hop_ids": ";".join(hops), "hosts": ";".join(f"{source}>ep-0{k + 2}" for k in range(len(hops))),
-            "technique_sequence": "T1021.002>T1569.002", "best_tier_min": "D" if n == 1 else "B",
+            "technique_sequence": "T1021.002>T1569.002" if found else "", "best_tier_min": "D" if n == 1 else "B",
             "clock_unreliable": "1" if n == 2 else "0"})
     clock = [{"host": h, "status": "ok", "offset_ms": 1, "offset_unc_ms": 2, "n_pairs": 3, "host_has_events": True}
              for h in ("dc01", "ep-01")]
@@ -221,12 +224,27 @@ def select_path(at, row: int):
 
 
 def shown(at) -> list[str]:
-    """What the page's main part shows: texts, tables, graph and switches, in page order per kind."""
+    """What the page's main part shows: texts, tables, graph, switches and expanders, in page order per kind."""
     main = at.main
     kinds = ("title", "subheader", "text", "caption", "markdown", "error", "info", "warning")
     return [str(e.value) for k in kinds for e in getattr(main, k)] + [
         d.value.to_csv(index=False) for d in main.dataframe] + [
-        g.proto.spec for g in main.get("graphviz_chart")] + [t.label for t in main.toggle]
+        g.proto.spec for g in main.get("graphviz_chart")] + [t.label for t in main.toggle] + [
+        e.label for e in main.expander]
+
+
+def page_order(at) -> list[str]:
+    """The section titles of the main part and its graph and path table, top to bottom."""
+    out = []
+    for node in at.main:
+        kind = getattr(node, "type", "")
+        if kind == "subheader":
+            out.append(node.value)
+        elif kind == "graphviz_chart":
+            out.append("(graph)")
+        elif kind == "dataframe" and "Rank" in node.value.columns:
+            out.append("(paths)")
+    return out
 
 
 def _strings(node) -> Iterable[str]:

@@ -1,5 +1,5 @@
 """Page 3 on made-up results (spec 09_viewer section 3.6), through Streamlit's AppTest: VWT-30, VWT-31, VWT-33, VWT-34,
-VWT-36, VWT-37 and VWT-39 on the page. The same checks on real logs are in ``test_viewer_page_real.py``."""
+VWT-36, VWT-37, VWT-39 and VWT-66 to VWT-70 on the page. The same checks on real logs are in ``test_viewer_page_real.py``."""
 from __future__ import annotations
 
 import subprocess
@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("streamlit")
 
 import viewer_fixtures as vf                                               # noqa: E402
-from viewer import engine, params, zipcheck                                # noqa: E402
+from viewer import engine, graph, params, zipcheck                         # noqa: E402
 
 TIES = [(1, 2), (1, 2), (3, 1), *[(4, 4)] * 4, (8, 1)]                     # 8 paths; the cut after 5 is inside a tie
 
@@ -65,10 +65,47 @@ def test_summary_line_warnings_and_fixed_texts(monkeypatch, tmp_path):
     warn = [{"code": "W-CLOCK", "args": {"host": "ep-03"}}, {"code": "W-LOG-MISSING",
                                                             "args": {"host": "dc01", "channel": "sysmon"}}]
     got = text(page(monkeypatch, tmp_path, vf.made_result(warnings=warn)))
-    assert "2026-09-24 05:00:00 to 2026-09-24 06:00:00 UTC (whole range) · 40 events · 3 hops · 2 paths · 2 warnings" in got
+    assert "2026-09-24 05:00:00 to 2026-09-24 06:00:00 UTC (whole range) · 40 events · 3 hops · 2 paths\n" in got
     assert "The score orders the paths. It is not a probability." in got
     assert "The clock of ep-03 is not corrected." in got and "[W-LOG-MISSING]" in got
     assert "Keep it private and outside the project folder." in got and "Nothing was run again" not in got
+
+
+def warnings_of(at) -> tuple[list[str], list[str]]:
+    """The codes always visible, and the codes in the expander."""
+    box = next(e for e in at.main.expander if "warning" in e.label)
+    inside = [t.value for t in box.text]
+    every = [t.value for t in at.main.text if t.value.startswith("Warning: ")]
+    code = [[t.rsplit("[", 1)[1].rstrip("]") for t in ts] for ts in (every, inside)]
+    return code[0][:len(every) - len(inside)], code[1]
+
+
+def test_vwt66_warnings_are_one_line_and_two_codes_stay_visible(monkeypatch, tmp_path):
+    warn = [{"code": "W-HOST-MISSING", "args": {"host": "ep-03"}}, {"code": "W-CLOCK", "args": {"host": "ep-01"}},
+            {"code": "W-CLOCK-WIDE", "args": {"host": "ep-02"}}, {"code": "W-IGNORED", "args": {"count": 2}},
+            {"code": "W-NO-HOPS", "args": {}}]
+    at = page(monkeypatch, tmp_path, vf.made_result(warnings=warn))
+    box = at.main.expander[0]
+    assert box.label == "5 warnings" and box.proto.expanded is False
+    assert warnings_of(at) == (["W-CLOCK", "W-NO-HOPS"], [w["code"] for w in warn])
+
+
+def test_vwt66_one_warning_and_none(monkeypatch, tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    at = page(monkeypatch, tmp_path / "a", vf.made_result(warnings=[{"code": "W-IGNORED", "args": {"count": 2}}]))
+    assert at.main.expander[0].label == "1 warning" and warnings_of(at) == ([], ["W-IGNORED"])
+    at = page(monkeypatch, tmp_path / "b", vf.made_result())
+    assert [e.label for e in at.main.expander] == ["Open another saved result"] and "No warnings" in vf.shown(at)
+
+
+def test_order_of_the_page(monkeypatch, tmp_path):
+    assert vf.page_order(page(monkeypatch, tmp_path, vf.made_result())) == [
+        "Host graph", "(graph)", "Ranked paths", "(paths)", "Evidence per hop", "Score parts"]
+
+
+def switch(at, label: str):
+    return next(t for t in at.toggle if t.label.startswith(label))
 
 
 def test_no_path_at_all(monkeypatch, tmp_path):
@@ -83,8 +120,8 @@ def test_vwt36_top_five_tie_sentence_and_show_all(monkeypatch, tmp_path):
     at = page(monkeypatch, tmp_path, vf.made_result(TIES))
     assert len(vf.table(at, "Rank").value) == params.TOP_PATHS == 5
     assert "Showing 5 of 8 paths" in text(at) and "2 more paths share rank 4 with the last path shown." in text(at)
-    assert at.toggle[0].label == "Show all 8 paths"
-    at.toggle[0].set_value(True).run()
+    assert [t.label for t in at.toggle] == ["Draw all listed paths", "Show all 8 paths"]
+    switch(at, "Show all").set_value(True).run()
     rows = vf.table(at, "Rank").value
     assert list(rows["Rank"]) == ["1 (tied, 2 paths)"] * 2 + ["3"] + ["4 (tied, 4 paths)"] * 4 + ["8"]      # VWT-30, 31
     assert "Showing 8 of 8 paths" in text(at) and "more path" not in text(at)
@@ -106,7 +143,8 @@ def test_vwt36_no_switch_with_five_paths(monkeypatch, tmp_path):
 def test_path_table_columns(monkeypatch, tmp_path):
     rows = vf.table(page(monkeypatch, tmp_path, vf.made_result()), "Rank").value
     assert list(rows.columns) == ["Rank", "Score", "Hosts", "Hops", "Accounts", "Techniques", "Weakest link tier", "Clock"]
-    assert list(rows.iloc[0]) == ["1", "0.8750", "ep-01>ep-02, ep-01>ep-03", 2, "svc_made", "T1021.002>T1569.002", "D", ""]
+    assert list(rows.iloc[0]) == ["1", "0.8750", "ep-01>ep-02, ep-01>ep-03", 2, "svc_made",
+                                  "T1021.002 SMB/Windows Admin Shares > T1569.002 Service Execution", "D", ""]
     assert rows.iloc[1]["Clock"] == "check clock"
 
 
@@ -130,21 +168,55 @@ def test_selecting_a_row_and_switching_show_all(monkeypatch, tmp_path):
     assert path_line(at).startswith("Selected path: rank 1 ")
     vf.select_path(at, 3)
     assert path_line(at).startswith("Selected path: rank 4 ")
-    at.toggle[0].set_value(True).run()
+    switch(at, "Show all").set_value(True).run()
     assert path_line(at).startswith("Selected path: rank 4 ")                  # a listed row stays selected
     vf.select_path(at, 6)
     assert path_line(at).startswith("Selected path: rank 7 ")
-    at.toggle[0].set_value(False).run()
+    switch(at, "Show all").set_value(False).run()
     assert path_line(at).startswith("Selected path: rank 1 ")                  # row 7 is no longer listed
     assert len(at.exception) == 0
 
 
-def test_graph_switch_draws_all_listed_paths(monkeypatch, tmp_path):
+def test_vwt67_graph_follows_the_selection_and_draws_the_others_in_grey(monkeypatch, tmp_path):
     at = page(monkeypatch, tmp_path, vf.made_result([(1, 1), (2, 2), (2, 2)]))
-    first = at.get("graphviz_chart")[0].proto.spec
-    at.toggle[0].set_value(True).run()
-    second = at.get("graphviz_chart")[0].proto.spec
-    assert "1. smb" in first and "3 hops" in second and "1. smb" not in second
+
+    def counts() -> tuple[int, int]:
+        dot = at.get("graphviz_chart")[0].proto.spec
+        return tuple(sum("->" in x and f'color="{c}"' in x for x in dot.splitlines()) for c in (graph.SELECTED,
+                                                                                               graph.OTHER))
+    assert counts() == (2, 0)
+    vf.select_path(at, 1)
+    assert counts() == (1, 0)
+    switch(at, "Draw all").set_value(True).run()
+    assert counts() == (1, 2) and "2 hops" in at.get("graphviz_chart")[0].proto.spec
+    vf.select_path(at, 0)
+    assert counts() == (2, 1) and "2 hops" in at.get("graphviz_chart")[0].proto.spec
+
+
+def test_vwt67_the_graph_uses_the_full_width(monkeypatch, tmp_path):
+    import streamlit
+    used, real = [], streamlit.graphviz_chart
+    monkeypatch.setattr(streamlit, "graphviz_chart", lambda dot, **kw: used.append(kw) or real(dot, **kw))
+    page(monkeypatch, tmp_path, vf.made_result())
+    assert [kw.get("width") for kw in used] == ["stretch"]
+
+
+def test_vwt67_nothing_is_called_an_attack(monkeypatch, tmp_path):
+    at = page(monkeypatch, tmp_path, vf.made_result(TIES))
+    switch(at, "Draw all").set_value(True).run()
+    assert [s for s in vf.page_strings(at) if "attack" in s.lower()] == []
+
+
+# ---------------------------------------------------------------- VWT-70
+
+ZERO = ("A score of 0 means that none of the three score parts found evidence that counts. The path is still listed.")
+
+
+def test_vwt70_sentence_only_when_a_path_scores_0(monkeypatch, tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert ZERO in vf.shown(page(monkeypatch, tmp_path / "a", vf.made_result(TIES, zero_from=8)))    # also when hidden
+    assert ZERO not in vf.shown(page(monkeypatch, tmp_path / "b", vf.made_result(TIES)))
 
 
 # ---------------------------------------------------------------- evidence
@@ -156,9 +228,14 @@ def test_evidence_of_a_hop(monkeypatch, tmp_path):
     assert "Source → target: ep-01 → ep-02 (source address 192.0.2.1)" in got
     assert "Account: PC$ (machine account)" in got and "Service or file: made.exe" in got
     assert "PC$: Exposed: this account had an open session on the source host when LSASS was read there" in got
-    assert "ep-02 · Security · 4624 · record 1 · 05:42:45.911Z" in got
-    methods = [list(d.value["Method"]) for d in at.dataframe if "Method" in d.value.columns]
-    assert methods == [["source_4648", "source_4648"], ["no source session found"]]
+    assert "Protocol: SMB (smb)" in got
+    events = next(d.value for d in at.dataframe if "Event" in d.value.columns)                      # VWT-68
+    assert list(events["Event"][events["Used for"] == "Remote logon"]) == [
+        "ep-02 · Security · 4624 · record 101 · 2026-09-23 23:59:59.5Z",
+        "ep-02 · Security · 4624 · record 100 · 2026-09-24 05:42:45.911Z"]
+    methods = [list(d.value["Method"]) for d in at.dataframe if "Method" in d.value.columns]        # VWT-69
+    named = "Logon with explicit credentials on the source host names the target (source_4648)"
+    assert methods == [[named, named], ["No source session found (target_only)"]]
 
 
 @pytest.mark.parametrize("status,shown", [
@@ -183,7 +260,7 @@ def test_vwt33_log_text_is_never_markdown(monkeypatch, tmp_path):
 
 def test_vwt34_forbidden_words(monkeypatch, tmp_path):
     at = page(monkeypatch, tmp_path, vf.made_result(TIES, low=0.5))
-    at.toggle[0].set_value(True).run()
+    switch(at, "Show all").set_value(True).run()
     assert vf.forbidden_words(at) == []
     assert "attack" not in " ".join(e.value for e in at.main.title).lower()
 

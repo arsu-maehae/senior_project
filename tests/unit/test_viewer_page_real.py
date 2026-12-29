@@ -1,5 +1,5 @@
 """Page 3 on finished uploads of real development logs, whole range (spec 09_viewer sections 7.2, 7.4, 7.6): VWT-03
-(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38.
+(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38, VWT-66 to VWT-70.
 
 A failure names counts and column names only, never a cell (section 0.1): values are compared before an assert sees
 them. Uploads and saved results are deleted in teardown.
@@ -19,7 +19,7 @@ pytest.importorskip("streamlit")
 
 import viewer_fixtures as vf                                               # noqa: E402
 from test_viewer_real import forms, need, private_texts, upload            # noqa: E402
-from viewer import engine, results                                         # noqa: E402
+from viewer import engine, graph, messages, results                        # noqa: E402
 
 pytestmark = pytest.mark.slow
 TRIALS = ("s02_t00", "s04_t00")
@@ -71,7 +71,8 @@ def test_vwt30_every_path_is_listed_in_file_order(monkeypatch, uploads, trial, p
     assert len(rows) == len(want) == paths
     keys = [(r["rank"], f"{float(r['score']):.4f}", r["hosts"].replace(";", ", "), int(r["n_hops"]),
              r["technique_sequence"], r["best_tier_min"]) for r in want]
-    cols = zip(rows["Rank"], rows["Score"], rows["Hosts"], rows["Hops"], rows["Techniques"], rows["Weakest link tier"])
+    codes = [">".join(t.split(" ")[0] for t in cell.split(" > ")) for cell in rows["Techniques"]]
+    cols = zip(rows["Rank"], rows["Score"], rows["Hosts"], rows["Hops"], codes, rows["Weakest link tier"])
     assert wrong(zip([(c[0].split(" ")[0], *c[1:]) for c in cols], keys)) == 0
 
 
@@ -105,6 +106,36 @@ def test_vwt31_vwt32_every_path_adds_up_and_every_event_resolves(monkeypatch, up
         too_few.append([len(set(t["Event"])) for t in tables] != [len(set(named[h])) for h in hops])
     assert len(at.exception) == 0
     assert (sum(off), sum(blocks), sum(missing), sum(too_few)) == (0, 0, 0, 0) and len(off) == len(full_paths(up))
+
+
+@pytest.mark.parametrize("trial", TRIALS)
+def test_vwt66_to_vwt70_display_on_real_logs(monkeypatch, uploads, trial):
+    """Counts only: hidden warnings, unnamed codes, unsorted or undated events, and zero scores that have a part."""
+    up = uploads[trial]
+    at = show_all(page(monkeypatch, up))
+    warnings = up.json("result/run_summary.json")["warnings"]
+    boxes = [e.label for e in at.main.expander if "warning" in e.label]
+    assert boxes == ([f"{len(warnings)} warning{'' if len(warnings) == 1 else 's'}"] if warnings else [])
+    assert vf.page_order(at) == ["Host graph", "(graph)", "Ranked paths", "(paths)", "Evidence per hop", "Score parts"]
+    unnamed, undated, unsorted_, loud, colours = 0, 0, 0, 0, []
+    for n in range(len(full_paths(up))):
+        vf.select_path(at, n)
+        dot = at.get("graphviz_chart")[0].proto.spec
+        loud += "attack" in dot.lower()
+        colours.append(graph.OTHER not in dot and graph.SELECTED in dot)
+        for d in at.dataframe:
+            t = d.value
+            if "Method" in t.columns:
+                unnamed += sum(not c.endswith(")") for c in t["Method"])
+            if "Event" in t.columns:
+                times = [(use, e.rsplit(" · ", 1)[1]) for use, e in zip(t["Used for"], t["Event"])]
+                undated += sum(not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?Z", w) for _u, w in times)
+                unsorted_ += sum(a[0] == b[0] and a[1] > b[1] for a, b in zip(times, times[1:]))
+    assert (unnamed, undated, unsorted_, loud, all(colours), len(at.exception)) == (0, 0, 0, 0, True, 0)
+    zero = [r for r in full_paths(up) if float(r["score"]) == 0]
+    parts = sum(float(r[c]) != 0 for r in zero for c in ("length_score", "node_score", "identity_coherence"))
+    assert (parts, sum(r["technique_sequence"] != "" for r in zero)) == (0, 0)
+    assert (messages.ZERO_SCORE in vf.shown(at)) == bool(zero)
 
 
 @pytest.mark.parametrize("trial", TRIALS)

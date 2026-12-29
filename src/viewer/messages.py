@@ -14,7 +14,8 @@ from clock_offset.run import ClockOffsetError
 from evtx_pipeline.trial_import import TrialImportError
 
 __all__ = ["Stop", "STEPS", "PREPARE", "RUN", "MESSAGES", "LOST", "CHANNEL_NAMES", "message", "state_of", "match",
-           "match_exception", "EXIT_OK", "EXIT_FAILED", "EXIT_REFUSED", "EXIT_CLEAN", "EXIT_REPO"]
+           "match_exception", "METHOD_NAMES", "TECHNIQUE_NAMES", "PROTOCOL_NAMES", "ZERO_SCORE", "method_name",
+           "technique_name", "protocol_name", "EXIT_OK", "EXIT_FAILED", "EXIT_REFUSED", "EXIT_CLEAN", "EXIT_REPO"]
 
 # Exit codes of the worker (2 is argparse's usage error). F-CLEAN deletes the folder that holds status.json and
 # F-REPO must not write into the workspace, so for these two the exit code is the only sign.
@@ -121,6 +122,45 @@ def message(code: str, args: Mapping[str, Any], step: str = "") -> str:
 def state_of(code: str) -> str:
     """``refused`` for an upload or stage refusal, ``failed`` for an ``F-`` code (section 3.2)."""
     return "failed" if code.startswith("F-") else "refused"
+
+
+# ---------------------------------------------------------------- plain names (section 3.7); the code stays beside them
+
+METHOD_NAMES = {
+    "sysmon3_port": "Network connection on the source host has the same port as the logon",
+    "source_4648": "Logon with explicit credentials on the source host names the target",
+    "cmdline_target": "Command on the source host names the target",
+    "target_only": "No source session found",
+}
+PROTOCOL_NAMES = {"smb": "SMB", "smb_service": "SMB", "winrm": "WinRM", "rdp": "RDP", "none": "Not known"}
+# The names on attack.mitre.org (read 2026-12-29) of every technique in the rule files of the label stage.
+TECHNIQUE_NAMES = {
+    "T1003.001": "LSASS Memory", "T1021.001": "Remote Desktop Protocol", "T1021.002": "SMB/Windows Admin Shares",
+    "T1021.006": "Windows Remote Management", "T1059.001": "PowerShell", "T1078": "Valid Accounts",
+    "T1550.002": "Pass the Hash", "T1569.002": "Service Execution", "T1570": "Lateral Tool Transfer",
+}
+# WHY "that counts": an LSASS read whose order the clocks cannot settle is found and reported, but its value is 0.
+ZERO_SCORE = ("A score of 0 means that none of the three score parts found evidence that counts. The path is still "
+              "listed.")
+
+
+def _named(names: Mapping[str, str], code: str) -> str:
+    return f"{names[code]} ({code})" if code in names else code
+
+
+def method_name(code: str) -> str:
+    """A link method as "<plain name> (<code>)"; an unknown code stays as it is."""
+    return _named(METHOD_NAMES, code)
+
+
+def protocol_name(code: str) -> str:
+    """A protocol as "<plain name> (<code>)"."""
+    return _named(PROTOCOL_NAMES, code)
+
+
+def technique_name(code: str) -> str:
+    """A technique as "<ID> <official name>"."""
+    return f"{code} {TECHNIQUE_NAMES[code]}" if code in TECHNIQUE_NAMES else code
 
 
 # ---------------------------------------------------------------- text -> code (section 6.2, in table order)

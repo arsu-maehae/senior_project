@@ -41,7 +41,8 @@ from . import params, results, zipcheck
 from .messages import CHANNEL_NAMES, STEPS, Stop, match
 
 __all__ = ["REPO", "Context", "Identified", "STEP_FUNCS", "new_workspace", "touches_repo", "repo_problem",
-           "private_paths", "clean_private", "discard", "close_stopped", "new_status", "read_status", "write_status", "identify_logs",
+           "private_paths", "clean_private", "discard", "close_stopped", "new_status", "read_status", "write_status",
+           "identify_logs",
            "log_warnings", "clock_warnings", "clock_facts", "check_range", "clock_step", "window_step"]
 
 UPLOAD_ID = re.compile(r"up_[0-9a-f]{12}")

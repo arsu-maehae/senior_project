@@ -1,6 +1,6 @@
 # Stage spec: 09_viewer
 
-**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27) · **Last updated:** 2026-12-27
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27); display changes to page 3 in §3.6 and §3.7 approved (owner, 2026-12-29) · **Last updated:** 2026-12-29
 
 Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
@@ -209,10 +209,16 @@ The page reads only the result folder of §3.8, for a fresh run and for an opene
 
 **Save result** is an `st.download_button` beside the summary line. File name: `apviewer_result_<YYYYMMDD_HHMM>.zip` (UTC). Text beside it: "The file holds host names, accounts, times and event IDs, but no command lines. Keep it private and outside the project folder."
 
-Four parts, top to bottom:
+Five parts, top to bottom (order and display changed by A, 2026-12-29):
 
-1. **Summary line:** range used, events in range, hops, paths, warnings. Below it, always: "The score orders the paths. It is not a probability."
-2. **Ranked paths:** the rows of `ranked_paths.csv` in file order, `TOP_PATHS` (5) rows at first. Above the table: "Showing 5 of 31 paths" and a switch **Show all 31 paths**; with 5 paths or fewer, no switch. If the cut falls inside a group of tied paths, add "8 more paths share rank 2 with the last path shown." There is no score filter and no other way to hide a path.
+1. **Summary line:** range used, events in range, hops, paths. Below it, always: "The score orders the paths. It is not a probability."
+   **Warnings:** one line with their number, for example "7 warnings", as a closed expander that holds the full list. `W-CLOCK` and `W-NO-HOPS` are also always visible above it. With no warning: "No warnings".
+2. **Host graph** (`st.graphviz_chart` with a DOT string): one node per host, one edge per hop of the selected path, with a label of two lines: `<n>. <protocol>` and `<account> · tier <X>`, n = order in `hop_ids`. It stands above the table, and selecting a path there updates it. A blank `source_host` is drawn as a dashed node "unknown source".
+   - The graph uses the full page width. Streamlit fixes the size of graph text, so the drawing is kept compact; stretched to the page, its text is then larger than the text of the page.
+   - The selected path, edges and hosts, is blue (`#1f7ae0`) with thicker lines. Both colours have a contrast above 4:1 on the light and on the dark page.
+   - A switch "Draw all listed paths" adds every other path in the table below, in grey (`#7a7a7a`). Grey edges with the same source, target, protocol and account are drawn once, with a count.
+   - No path and no host is ever labelled as an attack or attacker.
+3. **Ranked paths:** the rows of `ranked_paths.csv` in file order, `TOP_PATHS` (5) rows at first. Above the table: "Showing 5 of 31 paths" and a switch **Show all 31 paths**; with 5 paths or fewer, no switch. If the cut falls inside a group of tied paths, add "8 more paths share rank 2 with the last path shown." There is no score filter and no other way to hide a path.
    **Ties:** paths with the same score have the same rank, and the next rank is skipped (1, 1, 3). This is already so in the file; the page never numbers the rows itself. Columns:
 
    | Shown | Source column |
@@ -222,26 +228,27 @@ Four parts, top to bottom:
    | Hosts | `hosts` |
    | Hops | `n_hops` |
    | Accounts | distinct `member_accounts` of the path's hops (`hops.csv`) |
-   | Techniques | `technique_sequence` |
+   | Techniques | `technique_sequence`, each with its name (§3.7) |
    | Weakest link tier | `best_tier_min` |
    | Clock | "check clock" when `clock_unreliable` = 1 |
 
-   Selecting a row sets the path for parts 3 and 4. The first row is selected at the start, and again when "Show all" is switched off while a later row is selected.
-3. **Host graph** (`st.graphviz_chart` with a DOT string): one node per host, one edge per hop of the selected path, label `<n>. <protocol> · <account> · tier <X>`, n = order in `hop_ids`. A switch "Draw all listed paths" draws every path in the table above; edges with the same source, target, protocol and account are then drawn once, with a count. A blank `source_host` is drawn as a dashed node "unknown source".
+   Below the table, when any path scores 0: "A score of 0 means that none of the three score parts found evidence that counts. The path is still listed." ("That counts", because an LSASS read whose order the clocks cannot settle is found and reported, but its value is 0.)
+
+   Selecting a row sets the path for parts 2, 4 and 5. The first row is selected at the start, and again when "Show all" is switched off while a later row is selected.
 4. **Evidence per hop**, one block per hop of the selected path:
 
    | Shown | Source |
    |---|---|
    | Time | `hops.first_utc_corrected`, UTC on dc01's clock |
    | Source → target | `hops.source_host`, `hops.target_host`, `hops.source_ip` |
-   | Protocol | `hops.protocol` |
+   | Protocol | `hops.protocol`, with its name (§3.7) |
    | Account | distinct values of `hops.member_accounts`; names ending in `$` get "(machine account)" |
-   | Link to the source session | every `links.csv` row of the hop in `link_rank` order: `method`, `confidence_tier`, `candidate_count`, `time_delta_ms`, `account_match`, `source_session_account`. A `target_only` row reads "no source session found" |
+   | Link to the source session | every `links.csv` row of the hop in `link_rank` order: `method` with its name (§3.7), `confidence_tier`, `candidate_count`, `time_delta_ms`, `account_match`, `source_session_account`. |
    | Service or file | `hop_artefacts.names`, already cleaned as in §3.8 |
    | Identity | `hop_identity_values.csv`, texts of §3.7 |
-   | Event IDs | `event_refs.csv` rows for `hops.member_logon_uids`, `links.supporting_event_uids`, `hop_artefacts.event_uids`, `hop_identity_values.deciding_dump_event_uids` and `open_session_uids`, as "ep-02 · Security · 4624 · record 1678062 · 05:42:45.911Z" |
+   | Event IDs | `event_refs.csv` rows for `hops.member_logon_uids`, `links.supporting_event_uids`, `hop_artefacts.event_uids`, `hop_identity_values.deciding_dump_event_uids` and `open_session_uids`, as "ep-02 · Security · 4624 · record 1678062 · 2026-09-24 05:42:45.911Z", with what the event is used for; within each use sorted by time |
 
-   **Score parts** of the selected path, as a table: LengthScore (`length_score`), NodeScore (`node_score`), IdentityCoherence (`identity_coherence`), each with its weight from `result.json` and value × weight. The three products must add up to `score` within 1e-9. When `identity_low` ≠ `identity_high`, add "between x and y, because some hops are unknown".
+5. **Score parts** of the selected path, as a table: LengthScore (`length_score`), NodeScore (`node_score`), IdentityCoherence (`identity_coherence`), each with its weight from `result.json` and value × weight. The three products must add up to `score` within 1e-9. When `identity_low` ≠ `identity_high`, add "between x and y, because some hops are unknown".
 
 **Page 4 — Scenario check (optional)**
 Works on the loaded result, fresh or saved. The user picks a scenario. This page **never** says evaluation, accuracy, precision, recall or F1, and shows no such number. Title: "Compare with the planned hops". Fixed note under it: "This checks one upload against the lab plan. It is not a result of the study."
@@ -281,6 +288,20 @@ Hops shown: with "found", only the matches with the same source host; otherwise 
 | identity `unknown:machine_account` | "Not judged: machine account." |
 | identity `unknown:source_host_unknown` | "Not judged: the source host is not known." |
 | any other `unknown:*` | "Not judged." |
+
+**Plain names on page 3 (A, 2026-12-29).** The code always stays beside the name. An unknown code is shown alone.
+
+| Kind | Code | Shown |
+|---|---|---|
+| Link method | `sysmon3_port` | "Network connection on the source host has the same port as the logon (sysmon3_port)" |
+| Link method | `source_4648` | "Logon with explicit credentials on the source host names the target (source_4648)" |
+| Link method | `cmdline_target` | "Command on the source host names the target (cmdline_target)" |
+| Link method | `target_only` | "No source session found (target_only)" |
+| Protocol | `smb`, `smb_service` | "SMB (smb)", "SMB (smb_service)" |
+| Protocol | `winrm`, `rdp`, `none` | "WinRM (winrm)", "RDP (rdp)", "Not known (none)" |
+| Technique | every ID in `src/label/rules/manifest.csv` | ID and official MITRE ATT&CK name, for example "T1021.002 SMB/Windows Admin Shares" |
+
+Technique names, from attack.mitre.org on 2026-12-29: T1003.001 LSASS Memory, T1021.001 Remote Desktop Protocol, T1021.002 SMB/Windows Admin Shares, T1021.006 Windows Remote Management, T1059.001 PowerShell, T1078 Valid Accounts, T1550.002 Pass the Hash, T1569.002 Service Execution, T1570 Lateral Tool Transfer.
 
 Words never used in the UI: "detects", "stolen", except in "Exposed does not mean stolen"; "attacker"; "probability", except in "It is not a probability"; "reduces false positives".
 
@@ -658,6 +679,11 @@ Limits are lowered with function arguments in tests; no test makes a 1 GB file. 
 | VWT-62 | `approved_files.csv` has 126 rows, 126 distinct hashes and exactly the trials of `DEVELOPMENT_TRIALS`; where `data/manifest.csv` exists (A's PC), it equals those manifest rows. Lock flag and decision file agree |
 | VWT-63 | The worker refuses a workspace inside the repo, and one whose `out/` is a junction into it (`F-REPO`) |
 | VWT-64 | In a process that does not run the worker, `stitch.inputs.ALLOWED_TRIALS` is unchanged after an upload |
+| VWT-66 | Warnings are one closed line with their number; `W-CLOCK` and `W-NO-HOPS` are always visible too |
+| VWT-67 | The graph is above the table, uses the full width and follows the selection; selected path in one colour, others grey; both readable on light and dark; nothing is called an attack |
+| VWT-68 | Event times have a date, and events are sorted by time within each use |
+| VWT-69 | Every link method, protocol and technique the study code can write has a name, and its code is shown |
+| VWT-70 | The sentence about a score of 0 appears exactly when a path scores 0, and is true: all three parts are then 0 |
 
 **VWT-65 Full-size upload through a real browser** (step 3, by hand; AppTest does not use the browser or the network). Make a zip of `data/raw/s05/t00/` (about 49 MiB), start `python -m viewer`, and upload it in a normal browser. It passes when:
 1. all 20 files pass the study lock, which proves that every byte arrived unchanged, and page 1 shows 20 logs: dc01 3, ep-01 5, ep-02 6, ep-03 6, with three `W-LOG-MISSING` (dc01 WinRM and PowerShell, ep-01 WinRM);
@@ -751,7 +777,7 @@ One session each. Do them in order; stop when a done-check fails. Commit after e
 | Step | Build | Done when |
 |---|---|---|
 | **1 Engine** | `pyproject.toml` (§5.3). `src/viewer/`: `__init__.py`, `params.py`, `approved_files.csv` (F1), `zipcheck.py` (§4.3), `engine.py` (§4.2), `messages.py` (§6), `results.py` with `collect` only (§3.8), `worker.py` | `python -m viewer.worker` runs both phases on a s02_t00 workspace. VWT-01, 02, 04, 05, 06, 10–18, 20–29, 40–46, 50, 51, 62–64 pass; VWT-03 passes for files and logs. Streamlit is not imported |
-| **2 Result page** | `results.py`: read, save and open (no Streamlit); `graph.py` (DOT); `app.py` with page 3 only, fed from a finished workspace, with top 5, "Show all", "Save result" and "Open saved result" | VWT-30–34 and 36–39 pass (VWT-37 for page 3). Page 3 opened by hand on a finished s02_t00 workspace shows 5 paths for the whole range, and rank 1 has 3 score parts that add up |
+| **2 Result page** | `results.py`: read, save and open (no Streamlit); `graph.py` (DOT); `app.py` with page 3 only, fed from a finished workspace, with top 5, "Show all", "Save result" and "Open saved result" | VWT-30–34, 36–39 and 66–70 pass (VWT-37 for page 3). Page 3 opened by hand on a finished s02_t00 workspace shows 5 paths for the whole range, and rank 1 has 3 score parts that add up |
 | **3 Upload page** | `__main__.py` (launcher), pages 1 and 2, delete button, polling | VWT-19, 60, 61 pass; VWT-03 passes for pages 1–3. **VWT-65 (full-size upload in a real browser) passes.** By hand: a s02_t00 zip goes from upload to result in the browser; a zip with an added `SRV01/` folder shows `U-HOST`; after Ctrl-C no `apviewer_*` folder is left |
 | **4 Scenario check** | `scenario.py` (no Streamlit), page 4 | VWT-34, 35 pass, VWT-37 also for page 4; VWT-03 passes for page 4. S01 is disabled, S06 shows no attack |
 | **5 Demo** | `docs/study/viewer/demo.md`: start command, the order of §11.1, what to click, what to say, how to stop, and what to do if the live run fails. Two saved results, s05_t00 and s04_t00 (whole range), given to A by USB and never committed | Someone who did not build it follows `demo.md` from start to finish, once with the live run and once with only the saved results. Its text has no log content beyond hosts, accounts and the numbers of this spec. A runs `REQUIRE_REAL_DATA=1 python -m pytest` on A's PC and it passes. Then `/stage-review` |
@@ -838,15 +864,46 @@ Built by the builder on branch `interface`: `results.py` (read, save, open), `gr
 
 Row selection and both switches were also tried in a real browser, with a made-up result. Saving and opening were tested only with AppTest, not in a real browser.
 
-**Differences from the spec and readings, for A to check**
+**Differences from the spec and readings, accepted by A (2026-12-29)**
 1. **Sidebar.** It has only the page "Result", the lock state and "Close this result". "Delete this upload" comes with step 3.
 2. **File name of a saved result.** The time in it is `created_utc` of the result, not the time of the click. The same result always gets the same name.
 3. **Opening.** All checks run in memory and `open_<hex>/` is written only after the last one, so a refused file never reaches the disk. A full disk gives `F-DISK`.
 4. **Check 3 is stricter.** `S-FILE` is also given when the tables do not fit together, for example a hop or event that is missing, or a score that is not a number.
 5. **"Draw all listed paths".** A hop that is in two paths counts once. An edge names every tier its hops have, for example "tier B/D · 3 hops".
 6. **Additions to page 3.** A "Used for" column beside each event, a note that event times are as logged on each host, and a total row under the score parts.
-7. **Event times have no date**, as in the example of §3.6. An LSASS read or a logon can be from an earlier day than the hop, and the page does not show that.
+7. **Event times have no date**, as in the example of §3.6. An LSASS read or a logon can be from an earlier day than the hop, and the page does not show that. **Changed on 2026-12-29:** the date is now shown.
 8. **A fresh result that cannot be read** gives `F-UNEXPECTED`. A missing session folder gives a text without a code, because §6 has none for it.
+
+### Step 2: Display changes (2026-12-29)
+A looked at the result page: the content is right. A approved six display changes to §3.6, now in §3.6, §3.7 and §7.6. No score, rank, path order or saved-result column was changed, and results saved before still open. "Delete this upload" stays in step 3.
+
+| # | Change | Test |
+|---|---|---|
+| 1 | Warnings are one closed line with their number; `W-CLOCK` and `W-NO-HOPS` stay visible | VWT-66 |
+| 2 | Order: summary line, host graph, ranked paths, evidence per hop, score parts | VWT-67 |
+| 3 | Graph over the full page width, larger, selected path blue, other listed paths grey | VWT-67 |
+| 4 | Event times with date, sorted by time within each use | VWT-68 |
+| 5 | Plain names for link methods, techniques and protocols, with the code beside them | VWT-69 |
+| 6 | A sentence below the table when a path scores 0 | VWT-70 |
+
+**The sentence of change 6 was corrected.** A's text was "… none of the three score parts found evidence." `src/score/identity.py` shows an exception: an LSASS read with an open session, whose order before or after the move the clocks cannot settle, is found and reported (`identity_high` > 0), but its value is 0. The page therefore says "found evidence **that counts**". The rest holds: all weights are above 0, and every locked rule has at least level "low", so a matched rule always gives a NodeScore above 0. If a rule of level "informational" is ever added, a test fails.
+
+**Done-checks of step 2, run again on the builder's PC**
+
+| Check | Result |
+|---|---|
+| VWT-30–34, 36–39 (VWT-34 and 37 for page 3) | Pass |
+| VWT-66–70, on made-up results and on s02_t00 and s04_t00 | Pass |
+| VWT-03, page 3 and saved result | Pass |
+| Full suite, 6,750 tests | 5,033 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+The graph, the switches and the selection were also looked at in a real browser, light and dark, with a made-up result.
+
+**Readings, for A to check**
+1. The number of warnings is no longer in the summary line, because the line below it shows it.
+2. Table rows are higher, so that the longer names wrap and the last columns stay on the screen.
+3. In the graph the protocol also has its code beside it, so `smb` and `smb_service` can be told apart.
+4. The browser tab is now called "Path viewer" instead of "Attack path viewer" (change 3).
 
 ### Open items
 | # | Item | Fix before |

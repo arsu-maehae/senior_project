@@ -32,7 +32,8 @@ from . import params, zipcheck
 from .messages import Stop, message
 
 __all__ = ["FORMAT", "RESULT_FILES", "RESULT_COLUMNS", "clean_names", "event_refs", "named_uids", "read_rows", "collect",
-           "Result", "parse", "read", "save", "open_saved", "score_parts", "hop_events", "OPEN_ID"]
+           "Result", "parse", "read", "save", "open_saved", "score_parts", "hop_events", "time_key",
+           "OPEN_ID"]
 
 FORMAT = "apviewer-result-1"
 STAGES = ("gate", "stitch", "label", "score")
@@ -295,13 +296,20 @@ def score_parts(result: Result, path: Row) -> list[tuple[str, float, float, floa
     return [(name, float(path[c]), float(w[k]), float(path[c]) * float(w[k])) for name, c, k in parts]
 
 
+def time_key(utc: str) -> tuple[bool, str, str]:
+    """Sort key of a UTC text by time, whatever its number of decimals; an empty text comes last."""
+    seconds, _dot, decimals = utc.rstrip("Z").partition(".")
+    return not utc, seconds, decimals.ljust(9, "0")
+
+
 def hop_events(result: Result, hop_id: str) -> list[tuple[str, Row]]:
-    """(use, event reference) of every event uid of a hop, each use and event once."""
+    """(use, event reference) of every event uid of a hop, each use and event once, by time within a use."""
     rows = {"hops.csv": [result.hops[hop_id]], "links.csv": result.links.get(hop_id, []),
             "hop_artefacts.csv": result.artefacts.get(hop_id, []),
             "hop_identity_values.csv": result.identities.get(hop_id, [])}
-    return [(use, result.refs[u]) for use, name, column in _USES
-            for u in distinct(u for r in rows[name] for u in split(r[column]))]
+    return [(use, ref) for use, name, column in _USES
+            for ref in sorted((result.refs[u] for u in distinct(u for r in rows[name] for u in split(r[column]))),
+                              key=lambda ref: time_key(ref["event_utc"]))]
 
 
 # ---------------------------------------------------------------- save and open (section 3.8)

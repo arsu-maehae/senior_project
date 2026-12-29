@@ -15,7 +15,7 @@ import streamlit as st
 
 from run_trial.dryrun import delete_tree
 from viewer import engine, graph, params, results, zipcheck
-from viewer.messages import Stop, message
+from viewer.messages import ZERO_SCORE, Stop, message, method_name, protocol_name, technique_name
 from viewer.results import Result, Row, distinct, split
 
 SESSION_VARIABLE = "APVIEWER_SESSION"
@@ -29,6 +29,8 @@ IDENTITY_TEXTS = {
     "unknown:source_host_unknown": "Not judged: the source host is not known.",
 }
 NOT_JUDGED = "Not judged."
+WRAPPED_ROW = 70                               # row height in pixels; Streamlit wraps text only above 64
+ALWAYS_VISIBLE = ("W-CLOCK", "W-NO-HOPS")       # warnings that are never only in the closed list (section 3.6)
 RANGE_NAMES = {"viewer_whole_range": "whole range", "viewer_user_range": "chosen range"}
 
 
@@ -41,9 +43,9 @@ def show_time(utc: str) -> str:
 
 
 def show_event(ref: Row) -> str:
-    """``ep-02 · Security · 4624 · record 1678062 · 05:42:45.911Z``."""
-    clock = show_time(ref["event_utc"]).split(" ")
-    when = f"{clock[1]}Z" if len(clock) == 3 and clock[2] == "UTC" else "time not known"
+    """``ep-02 · Security · 4624 · record 1678062 · 2026-09-24 05:42:45.911Z``."""
+    when = show_time(ref["event_utc"])
+    when = when.removesuffix(" UTC") + "Z" if when.endswith(" UTC") else "time not known"
     return f"{ref['host']} · {ref['channel']} · {ref['event_id']} · record {ref['record_id']} · {when}"
 
 
@@ -111,11 +113,11 @@ def summary_part(result: Result, folder: Path, is_opened: bool) -> None:
     s, created = result.summary, result.head["created_utc"]
     if is_opened:
         st.text(f"Saved result from {show_time(created)}. Nothing was run again.")
-    window, counts, n = s["window"], s["counts"], len(s["warnings"])
+    window, counts = s["window"], s["counts"]
     start, end = (show_time(window[k]).split(".")[0].removesuffix(" UTC") for k in ("start_utc", "end_utc"))
     line, button = st.columns([4, 1])
     line.text(f"{start} to {end} UTC ({RANGE_NAMES.get(window['source'], 'range')}) · {counts['events_in_window']} "
-              f"events · {counts['hops']} hops · {counts['paths']} paths · {n} warning{'' if n == 1 else 's'}")
+              f"events · {counts['hops']} hops · {counts['paths']} paths")
     name = f"apviewer_result_{created[:10].replace('-', '')}_{created[11:16].replace(':', '')}.zip"
     with button:
         st.download_button("Save result", results.save(folder), file_name=name, mime="application/zip",
@@ -123,15 +125,30 @@ def summary_part(result: Result, folder: Path, is_opened: bool) -> None:
     st.caption("The file holds host names, accounts, times and event IDs, but no command lines. Keep it private and "
                "outside the project folder.")
     st.text("The score orders the paths. It is not a probability.")
-    for w in s["warnings"]:
-        st.text(f"Warning: {message(w['code'], w['args'])}")
+    warnings_part(s["warnings"])
+
+
+def warnings_part(warnings: list[dict]) -> None:
+    """One line with the number, which opens the full list. Two codes stay visible, because they change how the whole
+    page must be read."""
+    texts = [(w["code"], f"Warning: {message(w['code'], w['args'])}") for w in warnings]
+    for code, line in texts:
+        if code in ALWAYS_VISIBLE:
+            st.text(line)
+    if not texts:
+        st.text("No warnings")
+        return
+    with st.expander(f"{len(texts)} warning{'' if len(texts) == 1 else 's'}"):
+        for _code, line in texts:
+            st.text(line)
 
 
 def path_row(result: Result, path: Row) -> dict[str, str | int]:
     return {"Rank": show_rank(path), "Score": f"{float(path['score']):.4f}", "Hosts": path["hosts"].replace(";", ", "),
             "Hops": int(path["n_hops"]),
             "Accounts": ", ".join(distinct(a for h in result.path_hops(path) for a in split(h["member_accounts"]))),
-            "Techniques": path["technique_sequence"], "Weakest link tier": path["best_tier_min"],
+            "Techniques": " > ".join(technique_name(t) for t in path["technique_sequence"].split(">") if t),
+            "Weakest link tier": path["best_tier_min"],
             "Clock": "check clock" if path["clock_unreliable"] == "1" else ""}
 
 
@@ -155,8 +172,11 @@ def paths_part(result: Result, token: str) -> tuple[list[Row], Row]:
     if sentence := tie_sentence(paths, len(listed)):
         st.text(sentence)
     event = st.dataframe([path_row(result, p) for p in listed], key=f"paths_{token}_{show_all}", hide_index=True,
-                         on_select="rerun", selection_mode="single-row-required",
+                         on_select="rerun", selection_mode="single-row-required", row_height=WRAPPED_ROW,
+                         column_config={"Techniques": st.column_config.TextColumn(width=300)},
                          selection_default={"selection": {"rows": [state[row_key]]}})
+    if any(float(p["score"]) == 0 for p in paths):
+        st.text(ZERO_SCORE)
     rows = event.selection.rows
     picked = rows[0] if rows and rows[0] < len(listed) else 0
     state[f"picked_{token}"] = picked
@@ -167,12 +187,13 @@ def graph_part(result: Result, listed: list[Row], path: Row, token: str) -> None
     st.subheader("Host graph")
     st.text(f"Selected path: rank {show_rank(path)} · {path['hosts'].replace(';', ', ')}")
     every = st.toggle("Draw all listed paths", key=f"draw_{token}")
-    st.graphviz_chart(graph.paths_dot(result, listed) if every else graph.path_dot(result, path))
+    st.graphviz_chart(graph.paths_dot(result, listed, path) if every else graph.path_dot(result, path),
+                      width="stretch")
 
 
 def link_row(link: Row) -> dict[str, str]:
-    return {"Method": "no source session found" if link["method"] == "target_only" else link["method"],
-            "Tier": link["confidence_tier"], "Candidates": link["candidate_count"],
+    return {"Method": method_name(link["method"]), "Tier": link["confidence_tier"],
+            "Candidates": link["candidate_count"],
             "Time difference (ms)": link["time_delta_ms"], "Account match": link["account_match"],
             "Source session account": link["source_session_account"]}
 
@@ -188,12 +209,13 @@ def hop_part(result: Result, number: int, hop: Row) -> None:
             f"Time: {show_time(hop['first_utc_corrected'])}, on dc01's clock",
             f"Source → target: {hop['source_host'] or 'unknown source'} → {hop['target_host']} "
             f"(source address {hop['source_ip'] or 'not known'})",
-            f"Protocol: {hop['protocol']}",
+            f"Protocol: {protocol_name(hop['protocol'])}",
             f"Account: {', '.join(show_account(a) for a in distinct(split(hop['member_accounts'])))}",
             f"Service or file: {', '.join(names) or '–'}",
             "Identity:", *identity]))
         st.caption("Link to the source session")
-        st.dataframe([link_row(r) for r in result.links.get(hop_id, [])], hide_index=True)
+        st.dataframe([link_row(r) for r in result.links.get(hop_id, [])], hide_index=True, row_height=WRAPPED_ROW,
+                     column_config={"Method": st.column_config.TextColumn(width=300)})
         st.caption("Event IDs. The times are as logged on each host.")
         st.dataframe([{"Used for": use, "Event": show_event(ref)} for use, ref in results.hop_events(result, hop_id)],
                      hide_index=True)
@@ -229,8 +251,10 @@ def result_page(session: Path) -> None:
         token = folder.parent.name if opened else folder.parent.parent.name
         summary_part(result, folder, bool(opened))
         if result.paths:
+            above = st.container()                         # the graph stands above the table that selects its path
             listed, path = paths_part(result, token)
-            graph_part(result, listed, path, token)
+            with above:
+                graph_part(result, listed, path, token)
             st.subheader("Evidence per hop")
             for number, hop in enumerate(result.path_hops(path), start=1):
                 hop_part(result, number, hop)
@@ -256,7 +280,7 @@ def sidebar() -> str:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Attack path viewer", layout="wide")
+    st.set_page_config(page_title="Path viewer", layout="wide")
     page = sidebar()
     session = Path(os.environ.get(SESSION_VARIABLE) or "missing session folder")
     if not session.is_dir():
