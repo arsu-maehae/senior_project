@@ -1,6 +1,6 @@
 # Stage spec: 09_viewer
 
-**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27); display changes to page 3 in §3.6 and §3.7 approved (owner, 2026-12-29) · **Last updated:** 2026-12-29
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27); display changes to page 3 in §3.6 and §3.7 approved (owner, 2026-12-29); Sysmon warning in §2.2 changed on A's request (2026-12-30) · **Last updated:** 2026-12-30
 
 Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
@@ -104,11 +104,11 @@ A local web app: the user uploads one zip of Windows event logs and sees the rec
 ### 2.2 Channels used
 | Channel | Short name | What is lost without it |
 |---|---|---|
-| Security | `security` | On an endpoint: no hop **into** that host can be found. On dc01: no clock correction for any host |
-| Microsoft-Windows-Sysmon/Operational | `sysmon` | No LSASS-read evidence, so no exposed identity; fewer links to the source session |
-| System | `system` | Service-install evidence is weaker (Security 4697 may still show it) |
-| Microsoft-Windows-WinRM/Operational | `winrm` | Less evidence for WinRM hops |
-| Microsoft-Windows-PowerShell/Operational | `powershell` | Less evidence for PowerShell activity |
+| Security | `security` | On an endpoint: no hop **into** that host can be found. On dc01: no clock correction for any host. |
+| Microsoft-Windows-Sysmon/Operational | `sysmon` | LSASS reads on this host cannot be seen, and there may be fewer links from it. |
+| System | `system` | Service-install evidence is weaker (Security 4697 may still show it). |
+| Microsoft-Windows-WinRM/Operational | `winrm` | Less evidence for WinRM hops. |
+| Microsoft-Windows-PowerShell/Operational | `powershell` | Less evidence for PowerShell activity. |
 
 "Windows PowerShell" (`psclassic`) is read when present; its absence gives no warning.
 
@@ -184,25 +184,25 @@ The SQL names these six columns explicitly. `SELECT *` is forbidden: the table a
 `upload_id`, `window` (`start_utc`, `end_utc`, `source` = `viewer_whole_range` or `viewer_user_range`), `clock` (as §3.3, for the chosen range), `counts` (`events_loaded`, `events_in_window` from the gate's `stats.json` `events.loaded_total` and `events.in_window_total`; `hops`, `paths`), `seconds` per step, `warnings`, `lock_on` (true/false).
 
 ### 3.6 Pages
-One Streamlit script. The page is chosen with `st.sidebar.radio(key="page")`: **Upload**, **Run**, **Result**, **Scenario check**. The sidebar always shows the study-lock state and a **Delete this upload** button (for an opened saved result: **Close this result**, which deletes `open_<hex>/`).
+One Streamlit script. The page is chosen with `st.sidebar.radio(key="page")`: **Upload**, **Run**, **Result**, **Scenario check**. The sidebar always shows the study-lock state and a **Delete this upload** button (on page 3 with an opened saved result: **Close this result**, which deletes `open_<hex>/`).
 
-A browser reload loses the Streamlit session. The page must then show the newest `up_<hex>` folder of the session folder again, from its `status.json`, whatever its state. A reload never starts a second worker.
+A browser reload loses the Streamlit session. The page must then show the newest `up_<hex>` folder of the session folder again, from its `status.json`, whatever its state. A reload never starts a second worker. A new browser session begins on the page where the newest upload is: Upload, Run or Result.
 
 **Page 1 — Upload and pre-check**
-1. File uploader (`type=["zip"]`). On upload: write the bytes to `upload.zip`, reset the widget (change its `key`) so the bytes leave memory, start the worker with `prepare`.
+1. File uploader (`type=["zip"]`). On upload: write the bytes to `upload.zip`, reset the widget (change its `key`) so the bytes leave memory, start the worker with `prepare`. Older uploads that have no result are deleted at this moment; finished ones stay.
 2. While it runs: the step list of §4.2 with a state and seconds for each. For P5 also "file n of m": m = files copied, n = number of `*.jsonl` files under `per_file/`.
 3. When done, show:
-   - **Hosts and logs:** table with one row per host and one column per channel of §2.2; cell = record count, or "missing".
+   - **Hosts and logs:** table with one row per host and one column per channel of §2.2; cell = record count, or "missing". A last column "Logs" counts every log of the host, also `psclassic`, and a line below gives the total.
    - **Time range:** first and last event, in UTC on dc01's clock.
    - **Warnings** (§6.3).
    - **Clock status** per host with the text of §3.7.
-   - **Range choice:** "Whole range" (selected by default) or "Choose a range" with a start and an end in UTC. The end must be after the start and the range must overlap the logs; otherwise the Run button is disabled with the reason beside it.
+   - **Range choice:** "Whole range" (selected by default) or "Choose a range" with a start and an end in UTC, to the second. The end must be after the start and the range must overlap the logs; otherwise the Run button is disabled with the reason beside it.
 4. **Run** button.
 
 Clock status needs decoded logs, so decoding happens on this page and not on page 2.
 
 **Page 2 — Run**
-The same step list, P1–R7. On success: a link to the result. On refusal or failure: the message and code of §6, and "Delete this upload". The page polls `status.json` with `@st.fragment(run_every=1.0)`.
+The same step list, P1–R7, with the seconds of both phases added up. On success: a link to the result. On refusal or failure: the message and code of §6, and "Delete this upload". The page polls `status.json` with `@st.fragment(run_every=1.0)`. On both pages a refusal or failure is a red line with fixed text and, below it, the message as plain text, because it can quote a folder name of the zip (VW-16).
 
 **Page 3 — Result**
 The page reads only the result folder of §3.8, for a fresh run and for an opened saved result alike. When nothing is loaded it shows only **Open saved result**, a file uploader (`type=["zip"]`); otherwise that uploader sits in a closed expander at the bottom. For an opened result a line at the top says: "Saved result from {created_utc} UTC. Nothing was run again."
@@ -511,7 +511,7 @@ No parameter of the study stages is set or changed. 1 MB = 2^20 bytes everywhere
   --server.headless true --server.maxUploadSize 100 --server.fileWatcherType none
   --browser.gatherUsageStats false --client.showErrorDetails none --client.toolbarMode minimal
 ```
-The session folder is passed in the environment variable `APVIEWER_SESSION`. Streamlit 1.69.0 accepted all these flags on this machine (with 300 as the upload size; it is 100 now), and `netstat` showed a listener on 127.0.0.1 only. `allowedHosts` limits WebSocket connections to that name (protection against DNS rebinding); without it any `Host` header is accepted. The refusal itself was not tested: VWT-60 does it. The launcher prints `http://127.0.0.1:<port>` (`localhost` will not work).
+The session folder is passed in the environment variable `APVIEWER_SESSION`. Streamlit 1.69.0 accepted all these flags on this machine (with 300 as the upload size; it is 100 now), and `netstat` showed a listener on 127.0.0.1 only. `allowedHosts` limits WebSocket connections to that name (protection against DNS rebinding); without it any `Host` header is accepted. The refusal itself was not tested: VWT-60 does it. The launcher prints `http://127.0.0.1:<port>` when the server answers (`localhost` will not work). A port that is in use is reported before anything is made. The server's own output is dropped (VW-14). The launcher and everything it starts are in one Windows job, so that after a hard kill of the launcher no server or worker goes on.
 
 ### 5.3 `pyproject.toml`
 1. Add `"viewer"` to `[tool.setuptools] packages`.
@@ -684,6 +684,12 @@ Limits are lowered with function arguments in tests; no test makes a 1 GB file. 
 | VWT-68 | Event times have a date, and events are sorted by time within each use |
 | VWT-69 | Every link method, protocol and technique the study code can write has a name, and its code is shown |
 | VWT-70 | The sentence about a score of 0 appears exactly when a path scores 0, and is true: all three parts are then 0 |
+| VWT-71 | A worker that ends without a final state, runs too long, or reports `F-CLEAN` or `F-REPO` by exit code gives the right code, and no private file is left |
+| VWT-72 | "Delete this upload" stops a running worker and deletes the folder; a new upload keeps finished results and deletes the rest |
+| VWT-73 | Page 1 shows logs, time range, warnings and clocks with the texts of §3.7 |
+| VWT-74 | The whole range is the default; a bad range disables Run with `U-RANGE` beside it; a good one reaches the worker |
+| VWT-75 | Page 2 leads to the result or shows the failure with the delete button; a reload shows the same upload and starts nothing |
+| VWT-76 | Through the pages, with real logs: s02_t00 whole range gives 5 paths, s04_t00 with the study window 25 hops and 5 paths, and an added `SRV01/` folder gives `U-HOST` |
 
 **VWT-65 Full-size upload through a real browser** (step 3, by hand; AppTest does not use the browser or the network). Make a zip of `data/raw/s05/t00/` (about 49 MiB), start `python -m viewer`, and upload it in a normal browser. It passes when:
 1. all 20 files pass the study lock, which proves that every byte arrived unchanged, and page 1 shows 20 logs: dc01 3, ep-01 5, ep-02 6, ep-03 6, with three `W-LOG-MISSING` (dc01 WinRM and PowerShell, ep-01 WinRM);
@@ -778,7 +784,7 @@ One session each. Do them in order; stop when a done-check fails. Commit after e
 |---|---|---|
 | **1 Engine** | `pyproject.toml` (§5.3). `src/viewer/`: `__init__.py`, `params.py`, `approved_files.csv` (F1), `zipcheck.py` (§4.3), `engine.py` (§4.2), `messages.py` (§6), `results.py` with `collect` only (§3.8), `worker.py` | `python -m viewer.worker` runs both phases on a s02_t00 workspace. VWT-01, 02, 04, 05, 06, 10–18, 20–29, 40–46, 50, 51, 62–64 pass; VWT-03 passes for files and logs. Streamlit is not imported |
 | **2 Result page** | `results.py`: read, save and open (no Streamlit); `graph.py` (DOT); `app.py` with page 3 only, fed from a finished workspace, with top 5, "Show all", "Save result" and "Open saved result" | VWT-30–34, 36–39 and 66–70 pass (VWT-37 for page 3). Page 3 opened by hand on a finished s02_t00 workspace shows 5 paths for the whole range, and rank 1 has 3 score parts that add up |
-| **3 Upload page** | `__main__.py` (launcher), pages 1 and 2, delete button, polling | VWT-19, 60, 61 pass; VWT-03 passes for pages 1–3. **VWT-65 (full-size upload in a real browser) passes.** By hand: a s02_t00 zip goes from upload to result in the browser; a zip with an added `SRV01/` folder shows `U-HOST`; after Ctrl-C no `apviewer_*` folder is left |
+| **3 Upload page** | `__main__.py` (launcher), pages 1 and 2, delete button, polling | VWT-19, 60, 61, 71–76 pass; VWT-03 passes for pages 1–3. **VWT-65 (full-size upload in a real browser) passes.** By hand: a s02_t00 zip goes from upload to result in the browser; a zip with an added `SRV01/` folder shows `U-HOST`; after Ctrl-C no `apviewer_*` folder is left |
 | **4 Scenario check** | `scenario.py` (no Streamlit), page 4 | VWT-34, 35 pass, VWT-37 also for page 4; VWT-03 passes for page 4. S01 is disabled, S06 shows no attack |
 | **5 Demo** | `docs/study/viewer/demo.md`: start command, the order of §11.1, what to click, what to say, how to stop, and what to do if the live run fails. Two saved results, s05_t00 and s04_t00 (whole range), given to A by USB and never committed | Someone who did not build it follows `demo.md` from start to finish, once with the live run and once with only the saved results. Its text has no log content beyond hosts, accounts and the numbers of this spec. A runs `REQUIRE_REAL_DATA=1 python -m pytest` on A's PC and it passes. Then `/stage-review` |
 
@@ -899,13 +905,47 @@ A looked at the result page: the content is right. A approved six display change
 
 The graph, the switches and the selection were also looked at in a real browser, light and dark, with a made-up result.
 
-**Readings, for A to check**
+**Accepted by A (2026-12-30)**: step 2 with these changes and the four readings below. Full suite on A's PC: 0 failures.
+
+**Readings, accepted by A**
 1. The number of warnings is no longer in the summary line, because the line below it shows it.
 2. Table rows are higher, so that the longer names wrap and the last columns stay on the screen.
 3. In the graph the protocol also has its code beside it, so `smb` and `smb_service` can be told apart.
 4. The browser tab is now called "Path viewer" instead of "Attack path viewer" (change 3).
 
+### Step 3: Upload page (2026-12-30)
+Built by the builder on branch `interface`: the launcher `__main__.py`, pages 1 and 2 in `app.py`, `jobs.py` (start, watch, stop and delete the worker) and `precheck.py` (texts and rows of pages 1 and 2). 79 new tests. The study lock is on. No study module was changed.
+
+**Check results on the builder's PC**
+
+| Check | Result |
+|---|---|
+| VWT-19 | Pass |
+| VWT-60 | Pass: listens on 127.0.0.1 only; a foreign `Host` gets 403. By hand also: a foreign `Origin` gets 403 |
+| VWT-61 | Pass: after a real Ctrl-C nothing is left; after a hard kill the server ends too and the next start deletes the folder; the folder of a running launcher is kept |
+| VWT-71–76 | Pass |
+| VWT-03, pages 1–3 and `viewer.log` | Pass on s02_t00 |
+| VWT-03, output of the launcher | Holds by design: it prints only fixed texts, the port and folder names, and drops the server's output |
+| s02_t00 from upload to result in a browser | Pass in headless Edge, by a script that read only counts and codes: 9 logs, 5 paths, reload while decoding, save, open and close a saved result. Pre-check 17 s, run 3 s |
+| A zip with an added `SRV01/` folder, in the browser | Pass: `U-HOST` names SRV01 |
+| After Ctrl-C no `apviewer_*` folder is left | Pass |
+| **VWT-65, s05_t00 in a real browser** | **Not done yet: the builder does it by hand.** Checked before with made-up files: 101 MiB is refused and no worker starts; a zip of 98 MiB arrives, and the server then used at most 275 MB of memory |
+| Full suite, 6,829 tests | 5,112 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+**The Sysmon warning (A, 2026-12-30).** It sounded as if it covered the whole result. New text: "dc01 has no Sysmon log. LSASS reads on this host cannot be seen, and there may be fewer links from it." Every warning now ends with a full stop.
+- True: LSASS reads come only from Sysmon event 10 of the host itself (`stitch/identity.py`, `label/rules.py`).
+- A's example said "there **are** fewer links". Only the method `sysmon3_port` needs Sysmon on the source host. `source_4648` does not, and `cmdline_target` can also use Security 4688. So links can be missing, but need not be: "there **may be** fewer links".
+
+**Differences from the spec and readings, for A to check**
+1. **Two more files**, `jobs.py` and `precheck.py`, which §11 does not name. They keep the logic out of `app.py`, so it can be tested without Streamlit.
+2. **Logs column.** §2.2 has five channels, but VWT-65 counts 20 logs, including "Windows PowerShell". The page therefore has a column "Logs" and a total.
+3. **Older uploads.** A new upload deletes older ones without a result. Otherwise a hidden folder could hold the decoded logs until the app stops.
+4. **Sidebar.** With an opened saved result, "Close this result" is on page 3; on pages 1 and 2 the button is "Delete this upload".
+5. **Launcher.** The Windows job, the report of a port in use and Ctrl-Break as a normal stop are additions.
+6. **Time limit.** The page checks the 30 minutes, so it takes effect only while a page is open. Stopping the launcher always ends the worker.
+
 ### Open items
 | # | Item | Fix before |
 |---|---|---|
 | B1 | **A damaged log with a valid header can give `W-EMPTY` instead of `U-UNREADABLE`.** The run then continues without that log. Seen with made-up files: cut off or garbage before the end of the first 64 KB chunk, or a wrong checksum in the header of that chunk. A complete first chunk of garbage is refused correctly. Cause: the parser returns no record and no error, so `build_mapping` says "no records". While the study lock is on, such a file is refused with `U-LOCK`, because its hash is not on the approved list | **The study lock is ever turned off** (VW-09) |
+| B2 | **"Not exposed" for a source host without a Sysmon log.** The page then says "Not exposed: no LSASS read on the source host …", but such a read could not have been seen. `stitch/identity.py` gives "not judged" for missing logs only when the source host has no log at all. Found while checking the Sysmon warning; nothing was changed. The value in the score comes from a study module; the text on page 3 could be changed alone | A decides |

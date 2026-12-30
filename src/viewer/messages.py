@@ -46,11 +46,11 @@ class Stop(Exception):
 CHANNEL_NAMES = {"security": "Security", "sysmon": "Sysmon", "system": "System", "winrm": "WinRM",
                  "powershell": "PowerShell"}
 LOST = {
-    "security": "On an endpoint: no hop **into** that host can be found. On dc01: no clock correction for any host",
-    "sysmon": "No LSASS-read evidence, so no exposed identity; fewer links to the source session",
-    "system": "Service-install evidence is weaker (Security 4697 may still show it)",
-    "winrm": "Less evidence for WinRM hops",
-    "powershell": "Less evidence for PowerShell activity",
+    "security": "On an endpoint: no hop **into** that host can be found. On dc01: no clock correction for any host.",
+    "sysmon": "LSASS reads on this host cannot be seen, and there may be fewer links from it.",
+    "system": "Service-install evidence is weaker (Security 4697 may still show it).",
+    "winrm": "Less evidence for WinRM hops.",
+    "powershell": "Less evidence for PowerShell activity.",
 }
 
 _INTERNAL = ('Step "{step}" stopped because an internal check failed. Your logs were deleted. Upload the zip again; if '

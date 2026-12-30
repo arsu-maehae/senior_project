@@ -49,7 +49,7 @@ def test_nothing_loaded_shows_only_the_uploader(monkeypatch, tmp_path):
 def test_an_unfinished_upload_is_not_a_result(monkeypatch, tmp_path):
     ws = vf.finished_upload(tmp_path, vf.made_result())
     status = engine.read_status(ws)
-    engine.write_status(ws, {**status, "state": "running"})
+    engine.write_status(ws, {**status, "state": "failed", "code": "F-UNEXPECTED"})
     assert len(vf.open_page(monkeypatch, tmp_path).dataframe) == 0
 
 

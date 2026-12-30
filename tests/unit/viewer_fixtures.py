@@ -205,11 +205,62 @@ def finished_upload(session: Path, files: Mapping[str, str]) -> Path:
 APP = REPO / "src/viewer/app.py"
 
 
-def open_page(monkeypatch, session: Path):
-    """The viewer's page on a session folder, run once. No server and no browser."""
+def open_page(monkeypatch, session: Path, page: str | None = "Result"):
+    """The viewer on a session folder, run once. No server and no browser. ``page`` None = the page the app picks."""
     from streamlit.testing.v1 import AppTest
     monkeypatch.setenv("APVIEWER_SESSION", str(session))
-    return AppTest.from_file(str(APP), default_timeout=60).run()
+    at = AppTest.from_file(str(APP), default_timeout=60)
+    if page is not None:
+        at.session_state["page"] = page
+    return at.run()
+
+
+def button(at, label: str):
+    return next(b for b in at.button if b.label == label)
+
+
+def go(at, page: str):
+    """Pick a page in the sidebar."""
+    return at.sidebar.radio(key="page").set_value(page).run()
+
+
+# Workers of the page tests: they get the same arguments as ``viewer.worker`` and read no file.
+def fake_worker(code: str) -> tuple[str, ...]:
+    return (sys.executable, "-c", code)
+
+
+SLEEPER = fake_worker("import time; time.sleep(120)")
+
+
+def prepared_upload(session: Path, *, warnings: Sequence[Mapping] = (), state: str = "done", phase: str = "prepare",
+                    code: str | None = None, args: Mapping | None = None, stopped_at: str | None = None) -> Path:
+    """An upload with a made-up pre-check: dc01 and ep-01 with logs, the other two hosts without."""
+    from viewer import engine
+    ws = engine.new_workspace(session)
+    status = engine.new_status(ws.name, phase)
+    steps = [s["id"] for s in status["steps"]]
+    last = steps.index(stopped_at) if stopped_at else (len(steps) if phase == "run" else steps.index("R1"))
+    for s in status["steps"][:last]:
+        s.update(state="done", seconds=1.5)
+    if stopped_at:
+        status["steps"][last].update(state=state, seconds=0.0 if state == "running" else 2.0)
+    status.update(state=state, code=code, args=dict(args or {}), warnings=list(warnings))
+    engine.write_status(ws, status)
+
+    def log(channel: str, records: int) -> dict:
+        return {"channel": channel, "records": records, "first_utc": "2026-09-24T05:00:00Z",
+                "last_utc": "2026-09-24T06:00:00Z", "size_bytes": 69632}
+    clock = [("dc01", "reference", 0, 0, True), ("ep-01", "ok", 1676, 125, True), ("ep-02", "none", None, None, False),
+             ("ep-03", "stale", None, None, True)]
+    engine._write_json(ws / "viewer/precheck.json", {
+        "hosts": [{"host": "dc01", "logs": [log("security", 40), log("system", 7)]},
+                  {"host": "ep-01", "logs": [log(c, 10 + n) for n, c in enumerate(
+                      ("security", "sysmon", "system", "winrm", "powershell", "psclassic"))]}],
+        "ignored": {"not_an_event_log": 0, "unknown_channel": 0, "no_records": 0},
+        "span_utc": {"start_utc": "2026-09-24T05:00:00.250000Z", "end_utc": "2026-09-24T06:00:00.750000Z"},
+        "clock": [{"host": h, "status": s, "offset_ms": o, "offset_unc_ms": u, "n_pairs": 3, "host_has_events": e}
+                  for h, s, o, u, e in clock]})
+    return ws
 
 
 def table(at, column: str):

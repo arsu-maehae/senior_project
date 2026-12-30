@@ -161,8 +161,18 @@ def new_status(upload_id: str, phase: str) -> dict[str, Any]:
 
 
 def read_status(ws: Path) -> dict[str, Any] | None:
+    """The status, or None when there is none. Retried: Windows refuses while the worker replaces the file."""
     path = ws / "viewer/status.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    for attempt in range(20):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+    return None
 
 
 def _write_json(path: Path, obj: Any) -> None:

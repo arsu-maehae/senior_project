@@ -269,8 +269,23 @@ def test_message_texts_of_the_spec():
     assert missing == []
     assert all(lost in spec for lost in m.LOST.values())
     assert m.message("U-HOST", ARGS).startswith('"SRV01" is not one of the four lab hosts.')
-    assert m.message("W-LOG-MISSING", ARGS) == ("ep-01 has no Sysmon log. No LSASS-read evidence, so no exposed "
-                                                "identity; fewer links to the source session [W-LOG-MISSING]")
+    assert m.message("W-LOG-MISSING", ARGS) == (
+        "ep-01 has no Sysmon log. LSASS reads on this host cannot be seen, and there may be fewer links from it. "
+        "[W-LOG-MISSING]")
+
+
+@pytest.mark.parametrize("code,args", [(c, ARGS) for c in WARN] + [
+    ("W-LOG-MISSING", {"host": "dc01", "channel": c}) for c in m.CHANNEL_NAMES])
+def test_every_warning_ends_with_a_full_stop(code, args):
+    assert m.message(code, args).endswith(f". [{code}]") and ".." not in m.message(code, args)
+
+
+def test_the_sysmon_warning_is_true():
+    """LSASS reads are only in Sysmon 10 of the host itself; one of the three link methods needs Sysmon there."""
+    from label import rules
+    from stitch import params as sp
+    assert rules.LOGSOURCES["category:process_access"] == (("Sysmon", 10),)
+    assert "sysmon3_port" in sp.METHODS and {"source_4648", "cmdline_target"} < set(sp.METHODS)
 
 
 def test_state_of_a_code():

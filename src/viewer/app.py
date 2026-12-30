@@ -1,20 +1,24 @@
-"""The viewer's web page (spec 09_viewer section 3.6): page 3, "Result". The only file that imports Streamlit (VW-02).
+"""The viewer's web page (spec 09_viewer section 3.6): "Upload", "Run" and "Result". The only file that imports
+Streamlit (VW-02).
 
-Streamlit runs this script again on every click. The page reads only a result folder of section 3.8, of the newest
-finished upload or of an opened saved result. It shows no exception text and no path (VW-14). Text from the logs goes
-only into ``st.text``, ``st.dataframe`` and the escaped graph, never into Markdown (VW-16).
+Streamlit runs this script again on every click. Everything shown comes from the newest upload folder of the session
+or from an opened saved result, so a reload shows the same again. The page shows no exception text and no path (VW-14).
+Text from the logs or the zip goes only into ``st.text``, ``st.dataframe`` and the escaped graph, never into Markdown
+(VW-16).
 """
 from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any
 
 import streamlit as st
 
 from run_trial.dryrun import delete_tree
-from viewer import engine, graph, params, results, zipcheck
+from viewer import engine, graph, params, precheck, results, zipcheck
+from viewer.jobs import Jobs, is_result, newest_upload
 from viewer.messages import ZERO_SCORE, Stop, message, method_name, protocol_name, technique_name
 from viewer.results import Result, Row, distinct, split
 
@@ -71,15 +75,37 @@ def tie_sentence(paths: list[Row], shown: int) -> str | None:
 
 # ---------------------------------------------------------------- which result is loaded
 
-def newest_result(session: Path) -> Path | None:
-    """The result folder of the newest upload, when its run is done."""
-    uploads = [p for p in session.iterdir() if engine.UPLOAD_ID.fullmatch(p.name) and p.is_dir()]
-    if not uploads:
-        return None
-    newest = max(uploads, key=lambda p: p.stat().st_ctime_ns)          # on Windows this is the creation time
-    status = engine.read_status(newest)
-    done = status is not None and (status["phase"], status["state"]) == ("run", "done")
-    return newest / "viewer/result" if done else None
+@dataclass(frozen=True)
+class View:
+    """What one run of the script works on. ``ws`` and ``status`` belong to the newest upload; both None without one."""
+    session: Path
+    jobs: Jobs
+    ws: Path | None
+    status: dict[str, Any] | None
+
+
+@st.cache_resource(show_spinner=False)
+def jobs_of(session: str) -> Jobs:
+    """The one ``Jobs`` of the server process, shared by every browser session."""
+    return Jobs()
+
+
+def look(session: Path) -> View:
+    jobs = jobs_of(str(session))
+    jobs.busy()                                            # first close a worker that is gone, with its folder
+    ws = newest_upload(session)
+    status = jobs.status(ws) if ws else None
+    return View(session, jobs, ws if status else None, status)
+
+
+def go_to(page: str) -> None:
+    st.session_state.page = page
+
+
+def delete_upload(jobs: Jobs, ws: Path) -> None:
+    jobs.delete(ws)
+    st.session_state.pop("upload_error", None)
+    go_to("Upload")
 
 
 def close_opened() -> None:
@@ -105,6 +131,151 @@ def open_uploader(session: Path) -> None:
         close_opened()
         st.session_state.opened = str(folder)
     st.rerun()
+
+
+# ---------------------------------------------------------------- pages 1 and 2
+
+def problem(code: str, args: dict[str, Any], step: str = "") -> None:
+    """A refusal or failure. WHY two lines: the message can quote a folder name of the zip, and ``st.error`` would
+    read it as Markdown (VW-16)."""
+    st.error("Stopped." if code.startswith("F-") else "Refused.")
+    st.text(message(code, args, step))
+
+
+def upload_problems(view: View) -> None:
+    """What went wrong before there was an upload to show, or after its folder was deleted."""
+    if error := st.session_state.get("upload_error"):
+        problem(*error)
+    if view.jobs.notice:
+        problem(view.jobs.notice, {})
+
+
+def zip_uploader(view: View) -> None:
+    """The widget gets a new key after each file, so that the file's bytes leave memory."""
+    turn = st.session_state.setdefault("upload_turn", 0)
+    file = st.file_uploader("Zip with Windows event logs (.evtx)", type=["zip"], key=f"upload_{turn}")
+    if file is None:
+        return
+    st.session_state.upload_turn = turn + 1
+    st.session_state.pop("upload_error", None)
+    try:
+        view.jobs.upload(view.session, file.getbuffer())
+    except Stop as stop:
+        st.session_state.upload_error = (stop.code, stop.args_, "P1")
+    st.rerun()
+
+
+def steps_table(ws: Path, status: dict[str, Any]) -> None:
+    st.dataframe(precheck.step_rows(ws, status), hide_index=True, height="content", width=560)
+    st.text(precheck.seconds_text(status))
+
+
+@st.fragment(run_every=1.0)
+def live_steps(jobs: Jobs, ws: Path) -> None:
+    """The step list while a worker runs, read again every second. The whole page is drawn again when it ends."""
+    status = jobs.status(ws)
+    if status is None or status["state"] != "running":
+        st.rerun()
+    steps_table(ws, status)
+
+
+def precheck_part(facts: dict[str, Any], warnings: list[dict]) -> None:
+    st.subheader("Hosts and logs")
+    rows = precheck.log_rows(facts)
+    st.dataframe(rows, hide_index=True)
+    st.text(f"{sum(r['Logs'] for r in rows)} logs. The cells are numbers of records.")
+    st.subheader("Time range")
+    st.text(f"{show_time(facts['span_utc']['start_utc'])} to {show_time(facts['span_utc']['end_utc'])}, on dc01's clock")
+    st.subheader("Warnings")
+    st.text("\n".join(message(w["code"], w["args"]) for w in warnings) or "No warnings")
+    st.subheader("Clocks")
+    st.text("\n".join(precheck.clock_text(f) for f in facts["clock"]))
+
+
+def start_run(jobs: Jobs, ws: Path, start: str | None, end: str | None) -> None:
+    try:
+        jobs.run(ws, start, end)
+    except Stop as stop:
+        st.session_state.upload_error = (stop.code, stop.args_, "R1")
+        return
+    go_to("Run")
+
+
+def range_part(view: View, span: dict[str, str]) -> None:
+    """The range choice and the Run button, which is off while the range cannot be used."""
+    st.subheader("Range to use")
+    st.caption(precheck.RANGE_HINT)
+    choice = st.radio("Range to use", ["Whole range", "Choose a range"], key=f"range_{view.ws.name}",
+                      label_visibility="collapsed")
+    start = end = reason = None
+    if choice == "Choose a range":
+        first, last = precheck.default_range(span)
+        left, right = st.columns(2)
+        start = precheck.utc_text(left.datetime_input("Start (UTC)", first, key=f"start_{view.ws.name}", step=1,
+                                                      format="YYYY-MM-DD"))
+        end = precheck.utc_text(right.datetime_input("End (UTC)", last, key=f"end_{view.ws.name}", step=1,
+                                                     format="YYYY-MM-DD"))
+        try:
+            engine.check_range(start, end, span)
+        except Stop as stop:
+            reason = message(stop.code, stop.args_)
+    button, beside = st.columns([1, 6], vertical_alignment="center")
+    button.button("Run", type="primary", disabled=reason is not None, on_click=start_run,
+                  args=(view.jobs, view.ws, start, end))
+    if reason:
+        beside.text(reason)
+
+
+def upload_page(view: View) -> None:
+    st.title("Upload")
+    st.caption("Put each log in a folder named after its host: dc01, ep-01, ep-02 or ep-03. dc01 is required.")
+    zip_uploader(view)
+    upload_problems(view)
+    if view.ws is None:
+        return
+    phase, state = view.status["phase"], view.status["state"]
+    if (phase, state) == ("prepare", "running"):
+        live_steps(view.jobs, view.ws)
+        return
+    if phase == "prepare" and state != "done":
+        problem(view.status["code"], view.status["args"], precheck.stopped_step(view.status))
+        steps_table(view.ws, view.status)
+        return
+    if (facts := precheck.read(view.ws)) is None:
+        return
+    precheck_part(facts, view.status["warnings"])
+    if phase == "prepare":
+        range_part(view, facts["span_utc"])
+        with st.expander("Steps"):
+            steps_table(view.ws, view.status)
+    else:
+        st.text("This upload has already been run. To use another range, upload the zip again.")
+
+
+def run_page(view: View) -> None:
+    st.title("Run")
+    upload_problems(view)
+    if view.ws is None:
+        st.text("There is no upload yet. Start on the Upload page.")
+        return
+    phase, state = view.status["phase"], view.status["state"]
+    if state == "running":
+        live_steps(view.jobs, view.ws)
+        return
+    if state != "done":
+        problem(view.status["code"], view.status["args"], precheck.stopped_step(view.status))
+        st.button("Delete this upload", key="delete_main", on_click=delete_upload, args=(view.jobs, view.ws))
+    elif phase == "prepare":
+        st.text("The pre-check is done. Choose the range on the Upload page and press Run there.")
+    else:
+        st.button("Show the result", type="primary", on_click=show_result)
+    steps_table(view.ws, view.status)
+
+
+def show_result() -> None:
+    """To the fresh result, also when a saved one is open."""
+    close_opened()
+    go_to("Result")
 
 
 # ---------------------------------------------------------------- page 3
@@ -234,13 +405,16 @@ def score_part(result: Result, path: Row) -> None:
         st.text(f"IdentityCoherence is between {low:.4f} and {high:.4f}, because some hops are unknown.")
 
 
-def result_page(session: Path) -> None:
+def result_page(view: View) -> None:
+    session = view.session
     st.title("Result")
     if error := st.session_state.get("open_error"):
         st.error(error)
     opened = st.session_state.get("opened")
-    folder = Path(opened) if opened else newest_result(session)
+    fresh = view.ws / "viewer/result" if is_result(view.status) else None
+    folder = Path(opened) if opened else fresh
     if folder is None:
+        st.text("There is no result yet. Upload logs on the Upload page, or open a saved result.")
         open_uploader(session)
         return
     try:
@@ -265,30 +439,41 @@ def result_page(session: Path) -> None:
 
 # ---------------------------------------------------------------- the script
 
-PAGES: dict[str, Callable[[Path], None]] = {"Result": result_page}
+PAGES = {"Upload": upload_page, "Run": run_page, "Result": result_page}
 
 
-def sidebar() -> str:
+def start_page(view: View) -> str:
+    """The page a new browser session begins with: where the newest upload is."""
+    if is_result(view.status):
+        return "Result"
+    return "Run" if view.status and view.status["phase"] == "run" else "Upload"
+
+
+def sidebar(view: View) -> str:
+    st.session_state.setdefault("page", start_page(view))
     page = st.sidebar.radio("Page", list(PAGES), key="page")
     if params.STUDY_LOCK:
         st.sidebar.info("Study lock: on. Only approved development logs can be opened.")
     else:
         st.sidebar.info("Study lock: off.")
-    if st.session_state.get("opened"):
+    if page == "Result" and st.session_state.get("opened"):
         st.sidebar.button("Close this result", on_click=close_opened)
+    else:
+        st.sidebar.button("Delete this upload", key="delete_side", disabled=view.ws is None, on_click=delete_upload,
+                          args=(view.jobs, view.ws))
     return page
 
 
 def main() -> None:
     st.set_page_config(page_title="Path viewer", layout="wide")
-    page = sidebar()
     session = Path(os.environ.get(SESSION_VARIABLE) or "missing session folder")
     if not session.is_dir():
         st.error("The app was started without its working folder. Close it and start it again.")
     elif engine.touches_repo(session):
         st.error(message("F-REPO", {}))
     else:
-        PAGES[page](session)
+        view = look(session)
+        PAGES[sidebar(view)](view)
 
 
 main()
