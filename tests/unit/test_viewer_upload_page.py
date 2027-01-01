@@ -52,7 +52,7 @@ def steps(at):
 def test_the_app_starts_on_the_upload_page(monkeypatch, tmp_path):
     at = vf.open_page(monkeypatch, tmp_path, None)
     assert len(at.exception) == 0 and at.title[0].value == "Upload"
-    assert at.sidebar.radio(key="page").options == ["Upload", "Run", "Result"]
+    assert at.sidebar.radio(key="page").options == ["Upload", "Run", "Result", "Scenario check"]
     assert len(at.file_uploader) == 1 and len(at.dataframe) == 0
     assert vf.button(at, "Delete this upload").disabled
 

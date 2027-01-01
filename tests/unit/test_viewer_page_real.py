@@ -1,5 +1,5 @@
 """Page 3 on finished uploads of real development logs, whole range (spec 09_viewer sections 7.2, 7.4, 7.6): VWT-03
-(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38, VWT-66 to VWT-70, VWT-77.
+(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38, VWT-66 to VWT-70, VWT-77; page 4: VWT-03, VWT-34, VWT-35, VWT-37.
 
 A failure names counts and column names only, never a cell (section 0.1): values are compared before an assert sees
 them. Uploads and saved results are deleted in teardown.
@@ -136,6 +136,48 @@ def test_vwt66_to_vwt70_display_on_real_logs(monkeypatch, uploads, trial):
     parts = sum(float(r[c]) != 0 for r in zero for c in ("length_score", "node_score", "identity_coherence"))
     assert (parts, sum(r["technique_sequence"] != "" for r in zero)) == (0, 0)
     assert (messages.ZERO_SCORE in vf.shown(at)) == bool(zero)
+
+
+PICKED = ("S02", "S03", "S04", "S05", "S06", "S07")
+
+
+@pytest.mark.parametrize("trial,results_,best", [
+    ("s02_t00", ["found"], "Best path: rank 1, contains 1 of 1 planned attack hop"),
+    ("s04_t00", ["found", "found"], "Best path: rank 1 (tied, 2 paths), contains 1 of 1 planned attack hop")])
+def test_vwt35_vwt34_vwt03_page_4(monkeypatch, uploads, trial, results_, best):
+    """The whole-range uploads (section 7.2), then every scenario: no command text and no forbidden word."""
+    up = uploads[trial]
+    at = vf.pick_scenario(vf.go(page(monkeypatch, up), "Scenario check"), trial[:3].upper())
+    assert list(vf.table(at, "Result").value["Result"]) == results_ and best in vf.shown(at)
+    wanted = set().union(*(forms(t) for t in private_texts(up.db)))
+    hits, words = {}, set()
+    for name in PICKED:
+        body = "\n".join(vf.page_strings(vf.pick_scenario(at, name)))
+        hits[name] = sum(w in body for w in wanted)
+        words |= set(vf.forbidden_words(at))
+        shown = [len(d.value) for d in at.dataframe if "Source → target" in d.value.columns]
+        days = {c[:10] for d in at.dataframe if "Source → target" in d.value.columns for c in d.value["Time (dc01's clock)"]}
+        print(f"{trial} as {name}: {list(vf.table(at, 'Result').value['Result'])}, hops {shown}, {len(days)} days")
+    assert len(at.exception) == 0 and len(wanted) > 200 and set(hits.values()) == {0} and words == set()
+
+
+@pytest.mark.parametrize("trial", TRIALS)
+def test_vwt37_page_4_of_a_saved_result(monkeypatch, uploads, tmp_path, trial):
+    up = uploads[trial]
+
+    def views(at) -> list[list[str]]:
+        vf.go(at, "Scenario check")
+        return [[t for t in vf.shown(vf.pick_scenario(at, n)) if "Nothing was run again" not in t] for n in PICKED]
+    try:
+        fresh = views(page(monkeypatch, up))
+        started: list = []
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(1))
+        at = vf.open_page(monkeypatch, tmp_path)
+        at.file_uploader[0].set_value(("saved.zip", results.save(up.ws / "viewer/result"), "application/zip")).run()
+        same = [a == b for a, b in zip(fresh, views(at))]
+        assert (len(at.exception), started, same) == (0, [], [True] * len(PICKED))
+    finally:
+        vf.remove(tmp_path)
 
 
 @pytest.mark.parametrize("trial", TRIALS)

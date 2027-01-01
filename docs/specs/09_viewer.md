@@ -944,7 +944,7 @@ Built by the builder on branch `interface`: the launcher `__main__.py`, pages 1 
 - True: LSASS reads come only from Sysmon event 10 of the host itself (`stitch/identity.py`, `label/rules.py`).
 - A's example said "there **are** fewer links". Only the method `sysmon3_port` needs Sysmon on the source host. `source_4648` does not, and `cmdline_target` can also use Security 4688. So links can be missing, but need not be: "there **may be** fewer links".
 
-**Differences from the spec and readings, accepted by A (2027-01-01), subject to code review**
+**Differences from the spec and readings, accepted by A (2027-01-01)**
 1. **Two more files**, `jobs.py` and `precheck.py`, which §11 does not name. They keep the logic out of `app.py`, so it can be tested without Streamlit.
 2. **Logs column.** §2.2 has five channels, but VWT-65 counts 20 logs, including "Windows PowerShell". The page therefore has a column "Logs" and a total.
 3. **Older uploads.** A new upload deletes older ones without a result. Otherwise a hidden folder could hold the decoded logs until the app stops.
@@ -962,7 +962,7 @@ Built by the builder on branch `interface`: the launcher `__main__.py`, pages 1 
 | Reload during the run; save and open | Work |
 | `big.zip`, 101 MiB | Refused |
 | After Ctrl-C | No `apviewer_*` folder left |
-| Time | Pre-check 215 s, run 22 s. **The seconds of the browser upload were not noted** |
+| Time | Pre-check 215 s, run 22 s. The seconds of the browser upload were not noted; A does not need them, because the upload stays on the same computer |
 | Highest memory of the server | 227 MB (limit for a report to A: 1 GB) |
 
 **B2 closed: A decided to fix it in the display only.** "Not exposed: no LSASS read on the source host …" was also shown when that host had no Sysmon log, so that a read could not have been seen. The page now says "Not judged: {host} has no Sysmon log, so an LSASS read there could not be seen." (§3.7). Changed: `app.py`, and one small function in `results.py` that looks for the warning. Not changed: `src/score`, `src/stitch`, any score or rank, the saved-result format. The score still counts this case as 0.
@@ -972,6 +972,38 @@ Built by the builder on branch `interface`: the launcher `__main__.py`, pages 1 
 | VWT-77, made-up results, fresh and opened from a saved file | Pass |
 | VWT-77, s02_t00 and s04_t00, whole range | Pass: no hop of a path has this case, so their pages look the same as before |
 | Full suite, 6,842 tests | 5,125 passed, 1,700 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+**Accepted by A (2027-01-01)**: step 3, including the six differences above. A's code review is done: no changes needed. Full suite on A's PC: 0 failures.
+
+### Step 4: Scenario check (2027-01-01)
+Built by the builder on branch `interface`: `scenario.py` (the comparison, no Streamlit) and page 4 in `app.py`. 38 new tests. The study lock is on. No study module was changed. The only file the comparison reads is `src/answer_key/intended_steps.json`.
+
+**Check results on the builder's PC**
+
+| Check | Result |
+|---|---|
+| VWT-35, saved `out/` of s02_t00, s04_t00 and s05_t00 | Pass: as in the table of §7.6 |
+| VWT-35, the six trials that only A has (s02_t01, s03_t00, s03_t01, s06_t00, s06_t01, s07_t00) | **Skipped here; runs on A's PC** |
+| VWT-35, made-up cases: S03 other source host, S06 no attack planned, S07 a planned hop missing, S04 tie | Pass, in `scenario.py` and on the page |
+| S01 is listed and disabled; S06 shows no attack hop and no best path | Pass |
+| VWT-34, page 4, every scenario | Pass, on made-up results and on s02_t00 and s04_t00 |
+| VWT-37, page 4 | Pass: an opened saved result shows the same, and no worker starts |
+| VWT-03, page 4 | Pass on s02_t00 and s04_t00 |
+| VW-18: no answer key is read | Pass: a test watches every file that is opened |
+| Full suite, 6,880 tests | 5,157 passed, 1,706 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel, one pytest process per test file, with the options of §0.1 |
+
+Page 4 was also looked at in a real browser, light and dark, with made-up results.
+
+**Differences from the spec and readings, for A to check**
+1. **Buttons.** The scenarios are seven buttons, because a Streamlit list cannot disable a single entry (S01).
+2. **No scenario is picked at first.** The app does not know which scenario an upload is from. The choice belongs to one result and is gone with the next one.
+3. **Sidebar.** With an opened saved result, "Close this result" is also on page 4, not only on page 3. Otherwise "Delete this upload" there would stop another upload that runs in the background.
+4. **Two more lines.** Page 4 shows the range line of page 3, and the "Saved result from …" line for an opened result, so that it is clear which result is compared. A saved result is opened on page 3 only.
+5. **One planned attack hop** is written in the singular: "contains 1 of 1 planned attack hop".
+
+**What the page cannot tell**
+- **A wrong scenario is not noticed.** S02, S04, S05 and S07 all plan the same SMB move by `svc_backup` from ep-01 to ep-02. So s02_t00 compared with S04, S05 or S07 also says "found" for that hop.
+- **The plan has no times.** With the whole range, every hop with the same hosts, protocol and account matches, also one from before the trial. All of them are listed with their time.
 
 ### Open items
 | # | Item | Fix before |

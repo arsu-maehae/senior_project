@@ -1,5 +1,5 @@
-"""The viewer's web page (spec 09_viewer section 3.6): "Upload", "Run" and "Result". The only file that imports
-Streamlit (VW-02).
+"""The viewer's web page (spec 09_viewer section 3.6): "Upload", "Run", "Result" and "Scenario check". The only
+file that imports Streamlit (VW-02).
 
 Streamlit runs this script again on every click. Everything shown comes from the newest upload folder of the session
 or from an opened saved result, so a reload shows the same again. The page shows no exception text and no path (VW-14).
@@ -17,7 +17,7 @@ from typing import Any
 import streamlit as st
 
 from run_trial.dryrun import delete_tree
-from viewer import engine, graph, params, precheck, results, zipcheck
+from viewer import engine, graph, params, precheck, results, scenario, zipcheck
 from viewer.jobs import Jobs, is_result, newest_upload
 from viewer.messages import ZERO_SCORE, Stop, message, method_name, protocol_name, technique_name
 from viewer.results import Result, Row, distinct, split
@@ -279,17 +279,48 @@ def show_result() -> None:
     go_to("Result")
 
 
+# ---------------------------------------------------------------- the loaded result, for pages 3 and 4
+
+def loaded_folder(view: View) -> tuple[Path | None, bool]:
+    """The result folder to show, and whether it is an opened saved result, which goes before a fresh one."""
+    if opened := st.session_state.get("opened"):
+        return Path(opened), True
+    return (view.ws / "viewer/result" if is_result(view.status) else None), False
+
+
+def read_result(folder: Path) -> Result | None:
+    """None, with a message on the page, when the files cannot be read."""
+    try:
+        return results.read(folder)
+    except (OSError, ValueError, KeyError):
+        st.error(message("F-UNEXPECTED", {}, "R7"))
+        return None
+
+
+def token_of(folder: Path, is_opened: bool) -> str:
+    """The name of the upload or ``open_<hex>`` folder: what the user picked belongs to this result only."""
+    return folder.parent.name if is_opened else folder.parent.parent.name
+
+
+def saved_line(result: Result, is_opened: bool) -> None:
+    if is_opened:
+        st.text(f"Saved result from {show_time(result.head['created_utc'])}. Nothing was run again.")
+
+
+def range_line(s: dict[str, Any]) -> str:
+    window, counts = s["window"], s["counts"]
+    start, end = (show_time(window[k]).split(".")[0].removesuffix(" UTC") for k in ("start_utc", "end_utc"))
+    return (f"{start} to {end} UTC ({RANGE_NAMES.get(window['source'], 'range')}) · {counts['events_in_window']} "
+            f"events · {counts['hops']} hops · {counts['paths']} paths")
+
+
 # ---------------------------------------------------------------- page 3
 
 def summary_part(result: Result, folder: Path, is_opened: bool) -> None:
-    s, created = result.summary, result.head["created_utc"]
-    if is_opened:
-        st.text(f"Saved result from {show_time(created)}. Nothing was run again.")
-    window, counts = s["window"], s["counts"]
-    start, end = (show_time(window[k]).split(".")[0].removesuffix(" UTC") for k in ("start_utc", "end_utc"))
+    created = result.head["created_utc"]
+    saved_line(result, is_opened)
     line, button = st.columns([4, 1])
-    line.text(f"{start} to {end} UTC ({RANGE_NAMES.get(window['source'], 'range')}) · {counts['events_in_window']} "
-              f"events · {counts['hops']} hops · {counts['paths']} paths")
+    line.text(range_line(result.summary))
     name = f"apviewer_result_{created[:10].replace('-', '')}_{created[11:16].replace(':', '')}.zip"
     with button:
         st.download_button("Save result", results.save(folder), file_name=name, mime="application/zip",
@@ -297,7 +328,7 @@ def summary_part(result: Result, folder: Path, is_opened: bool) -> None:
     st.caption("The file holds host names, accounts, times and event IDs, but no command lines. Keep it private and "
                "outside the project folder.")
     st.text("The score orders the paths. It is not a probability.")
-    warnings_part(s["warnings"])
+    warnings_part(result.summary["warnings"])
 
 
 def warnings_part(warnings: list[dict]) -> None:
@@ -419,20 +450,14 @@ def result_page(view: View) -> None:
     st.title("Result")
     if error := st.session_state.get("open_error"):
         st.error(error)
-    opened = st.session_state.get("opened")
-    fresh = view.ws / "viewer/result" if is_result(view.status) else None
-    folder = Path(opened) if opened else fresh
+    folder, is_opened = loaded_folder(view)
     if folder is None:
         st.text("There is no result yet. Upload logs on the Upload page, or open a saved result.")
         open_uploader(session)
         return
-    try:
-        result = results.read(folder)
-    except (OSError, ValueError, KeyError):
-        st.error(message("F-UNEXPECTED", {}, "R7"))
-    else:
-        token = folder.parent.name if opened else folder.parent.parent.name
-        summary_part(result, folder, bool(opened))
+    if result := read_result(folder):
+        token = token_of(folder, is_opened)
+        summary_part(result, folder, is_opened)
         if result.paths:
             above = st.container()                         # the graph stands above the table that selects its path
             listed, path = paths_part(result, token)
@@ -446,9 +471,84 @@ def result_page(view: View) -> None:
         open_uploader(session)
 
 
+# ---------------------------------------------------------------- page 4
+
+def show_source(host: str) -> str:
+    return host or "unknown source"
+
+
+def planned_row(c: scenario.Check) -> dict[str, str]:
+    s = c.step
+    return {"Planned": s.role_name, "Planned source": s.source_host, "Planned target": s.target_host or "any host",
+            "Protocol": s.protocol, "Account": s.account, "Result": c.result,
+            "Source in the logs": ", ".join(show_source(h) for h in c.seen_sources) or "–"}
+
+
+def found_row(hop: Row) -> dict[str, str]:
+    return {"Time (dc01's clock)": show_time(hop["first_utc_corrected"]),
+            "Source → target": f"{show_source(hop['source_host'])} → {hop['target_host']}",
+            "Protocol": protocol_name(hop["protocol"]),
+            "Account": ", ".join(show_account(a) for a in distinct(split(hop["member_accounts"])))}
+
+
+def best_sentence(c: scenario.Comparison) -> str:
+    if c.best is None:
+        return "No path contains a planned attack hop"
+    return (f"Best path: rank {show_rank(c.best)}, contains {c.covered} of {c.planned_attacks} planned attack "
+            f"hop{'' if c.planned_attacks == 1 else 's'}")
+
+
+def scenario_choice(plan: dict[str, list[scenario.Step]], token: str) -> str | None:
+    """A button per scenario. WHY buttons: one that is not in the plan can be listed and still be off. Nothing is
+    picked at first, because the app does not know which scenario an upload is from."""
+    key = f"scenario_{token}"
+    picked = st.session_state.get(key)
+    for name, place in zip(scenario.SCENARIOS, st.columns(len(scenario.SCENARIOS))):
+        place.button(name, key=f"pick_{name}_{token}", disabled=name not in plan, width="stretch",
+                     type="primary" if name == picked else "secondary",
+                     on_click=st.session_state.__setitem__, args=(key, name))
+    for name in scenario.SCENARIOS:
+        if name not in plan:
+            st.caption(f"not available: {name} is not in the plan file")
+    return picked
+
+
+def comparison_part(c: scenario.Comparison) -> None:
+    st.text(best_sentence(c) if c.planned_attacks else "No attack was planned.")
+    st.subheader("Planned hops")
+    st.dataframe([planned_row(x) for x in c.checks], hide_index=True)
+    st.subheader("Matching hops in the result")
+    for number, x in enumerate(c.checks, start=1):
+        s = x.step
+        st.text(f"{number}. {s.role_name}, {s.source_host} → {s.target_host or 'any host'}, {s.protocol}, {s.account}: "
+                f"{x.result}")
+        if x.hops:
+            st.dataframe([found_row(h) for h in x.hops], hide_index=True)
+
+
+def scenario_page(view: View) -> None:
+    st.title("Compare with the planned hops")
+    st.text("This checks one upload against the lab plan. It is not a result of the study.")
+    folder, is_opened = loaded_folder(view)
+    if folder is None:
+        st.text("There is no result yet. Upload logs on the Upload page, or open a saved result on the Result page.")
+        return
+    if (result := read_result(folder)) is None:
+        return
+    saved_line(result, is_opened)
+    st.text(range_line(result.summary))
+    plan = scenario.load_plan()
+    picked = scenario_choice(plan, token_of(folder, is_opened))
+    if picked is None:
+        st.text("Pick the scenario of this upload.")
+        return
+    comparison_part(scenario.compare(plan[picked], list(result.hops.values()), result.paths))
+
+
 # ---------------------------------------------------------------- the script
 
-PAGES = {"Upload": upload_page, "Run": run_page, "Result": result_page}
+PAGES = {"Upload": upload_page, "Run": run_page, "Result": result_page, "Scenario check": scenario_page}
+RESULT_PAGES = ("Result", "Scenario check")     # they show an opened saved result, so its button is there
 
 
 def start_page(view: View) -> str:
@@ -465,7 +565,7 @@ def sidebar(view: View) -> str:
         st.sidebar.info("Study lock: on. Only approved development logs can be opened.")
     else:
         st.sidebar.info("Study lock: off.")
-    if page == "Result" and st.session_state.get("opened"):
+    if page in RESULT_PAGES and st.session_state.get("opened"):
         st.sidebar.button("Close this result", on_click=close_opened)
     else:
         st.sidebar.button("Delete this upload", key="delete_side", disabled=view.ws is None, on_click=delete_upload,

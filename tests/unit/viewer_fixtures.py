@@ -263,6 +263,36 @@ def prepared_upload(session: Path, *, warnings: Sequence[Mapping] = (), state: s
     return ws
 
 
+def planned_result(name: str) -> dict[str, str]:
+    """A made-up result with the hops of one scenario's case (VWT-35): S03 other source host, S04 tie of an attack and
+    a benign hop, S06 benign hops only, S07 one planned hop missing, S05 both planned hops in one path."""
+    from viewer import results
+    hops, ties = {
+        "S03": ([("ep-01", "ep-03", "admin_it", "winrm")], [(1, 1)]),
+        "S04": ([("ep-01", "ep-02", "admin_it", "smb"), ("ep-01", "ep-02", "svc_backup", "smb")], [(1, 2), (1, 2)]),
+        "S05": ([("ep-01", "ep-02", "svc_backup", "smb"), ("ep-02", "ep-03", "admin_it", "winrm")], [(1, 1)]),
+        "S06": ([("ep-01", "ep-03", "admin_it", "winrm"), ("ep-01", "ep-02", "admin_it", "smb_service")], [(1, 1), (2, 1)]),
+        "S07": ([("ep-01", "ep-02", "svc_backup", "smb"), ("ep-01", "ep-02", "admin_it", "smb")], [(1, 2), (1, 2)]),
+    }[name]
+    files = made_result([*ties, (9, 1), (10, 1)])                       # the last paths only keep the hop ids in use
+    tables = {n: list(csv.DictReader(io.StringIO(files[n], newline=""))) for n in ("hops.csv", "ranked_paths.csv")}
+    for row, (source, target, account, protocol) in zip(tables["hops.csv"], hops):
+        row.update(source_host=source, target_host=target, member_accounts=account, protocol=protocol)
+    for row in tables["hops.csv"][len(hops):]:
+        row.update(member_accounts="other", source_host="dc01")
+    used = [r["hop_id"] for r in tables["hops.csv"]]
+    groups = [used[:2], used[2:3], used[3:4]] if name == "S05" else [[u] for u in used]
+    for row, ids in zip(tables["ranked_paths.csv"], groups):
+        row.update(hop_ids=";".join(ids), n_hops=str(len(ids)))
+    tables["ranked_paths.csv"] = tables["ranked_paths.csv"][:len(groups)]
+    return seal({**files, **{n: results._csv_text(r, results.RESULT_COLUMNS[n]) for n, r in tables.items()}})
+
+
+def pick_scenario(at, name: str):
+    """Press a scenario's button on page 4."""
+    return next(b for b in at.main.button if b.label == name).click().run()
+
+
 def table(at, column: str):
     """The first table on the page that has this column."""
     return next(d for d in at.dataframe if column in d.value.columns)
