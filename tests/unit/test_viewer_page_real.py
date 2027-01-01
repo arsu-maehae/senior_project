@@ -1,5 +1,5 @@
 """Page 3 on finished uploads of real development logs, whole range (spec 09_viewer sections 7.2, 7.4, 7.6): VWT-03
-(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38, VWT-66 to VWT-70.
+(result page and saved result), VWT-30, VWT-31, VWT-32, VWT-34, VWT-36, VWT-37, VWT-38, VWT-66 to VWT-70, VWT-77.
 
 A failure names counts and column names only, never a cell (section 0.1): values are compared before an assert sees
 them. Uploads and saved results are deleted in teardown.
@@ -136,6 +136,29 @@ def test_vwt66_to_vwt70_display_on_real_logs(monkeypatch, uploads, trial):
     parts = sum(float(r[c]) != 0 for r in zero for c in ("length_score", "node_score", "identity_coherence"))
     assert (parts, sum(r["technique_sequence"] != "" for r in zero)) == (0, 0)
     assert (messages.ZERO_SCORE in vf.shown(at)) == bool(zero)
+
+
+@pytest.mark.parametrize("trial", TRIALS)
+def test_vwt77_not_exposed_without_sysmon_on_real_logs(monkeypatch, uploads, trial):
+    """Counts only, over every path: hops whose source host has no Sysmon log in precheck.json say so, others do not."""
+    up = uploads[trial]
+    folder = up.ws / "viewer/result"
+    have = {h["host"] for h in up.json("precheck.json")["hosts"] if any(x["channel"] == "sysmon" for x in h["logs"])}
+    source = {h["hop_id"]: h["source_host"] for h in vf.read_csv(folder / "hops.csv")}
+    status: dict[str, list[str]] = {}
+    for r in vf.read_csv(folder / "hop_identity_values.csv"):
+        status.setdefault(r["hop_id"], []).append(r["identity_status"])
+    at = show_all(page(monkeypatch, up))
+    off = changed = kept = 0
+    for n, path in enumerate(full_paths(up)):
+        text = "\n".join(e.value for e in vf.select_path(at, n).main.text)
+        hops = [h for h in path["hop_ids"].split(";") for s in status.get(h, []) if s == "not_exposed"]
+        unseen = sum(source[h] not in have for h in hops)
+        off += (text.count("has no Sysmon log, so an LSASS read there could not be seen."),
+                text.count("Not exposed: ")) != (unseen, len(hops) - unseen)
+        changed, kept = changed + unseen, kept + len(hops) - unseen
+    print(f"{trial}: {changed} changed, {kept} kept")
+    assert (off, len(at.exception)) == (0, 0) and changed + kept > 0
 
 
 @pytest.mark.parametrize("trial", TRIALS)

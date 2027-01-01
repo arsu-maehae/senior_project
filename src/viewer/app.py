@@ -33,6 +33,7 @@ IDENTITY_TEXTS = {
     "unknown:source_host_unknown": "Not judged: the source host is not known.",
 }
 NOT_JUDGED = "Not judged."
+NOT_SEEN = "Not judged: {host} has no Sysmon log, so an LSASS read there could not be seen."
 WRAPPED_ROW = 70                               # row height in pixels; Streamlit wraps text only above 64
 ALWAYS_VISIBLE = ("W-CLOCK", "W-NO-HOPS")       # warnings that are never only in the closed list (section 3.6)
 RANGE_NAMES = {"viewer_whole_range": "whole range", "viewer_user_range": "chosen range"}
@@ -369,10 +370,18 @@ def link_row(link: Row) -> dict[str, str]:
             "Source session account": link["source_session_account"]}
 
 
+def identity_text(result: Result, hop: Row, status: str) -> str:
+    """The text of section 3.7. WHY the second case: the study writes ``not_exposed`` also when the source host has
+    other logs but no Sysmon log, and then a read could not have been seen. Display only: the score counts it as 0."""
+    if status == "not_exposed" and result.lacks_log(hop["source_host"], "sysmon"):
+        return NOT_SEEN.format(host=hop["source_host"])
+    return IDENTITY_TEXTS.get(status, NOT_JUDGED)
+
+
 def hop_part(result: Result, number: int, hop: Row) -> None:
     hop_id = hop["hop_id"]
     names = distinct(n for a in result.artefacts.get(hop_id, []) for n in a["names"].split(";") if n)
-    identity = [f"  {r['account']}: {IDENTITY_TEXTS.get(r['identity_status'], NOT_JUDGED)}"
+    identity = [f"  {r['account']}: {identity_text(result, hop, r['identity_status'])}"
                 for r in result.identities.get(hop_id, [])] or [f"  {NOT_JUDGED}"]
     with st.container(border=True):
         st.text("\n".join([

@@ -183,6 +183,11 @@ class Result:
         """The best link tier of a hop; D when it has no source session, as in the stitcher."""
         return min((r["confidence_tier"] for r in self.links.get(hop_id, ())), key=TIERS.index, default="D")
 
+    def lacks_log(self, host: str, channel: str) -> bool:
+        """Whether the upload had logs of this host but none of this channel: its ``W-LOG-MISSING`` warning."""
+        return any(w["code"] == "W-LOG-MISSING" and (w["args"]["host"], w["args"]["channel"]) == (host, channel)
+                   for w in self.summary["warnings"])
+
 
 def split(cell: str) -> list[str]:
     """The items of a list cell, without empty ones."""

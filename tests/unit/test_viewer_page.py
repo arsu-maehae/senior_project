@@ -1,5 +1,6 @@
 """Page 3 on made-up results (spec 09_viewer section 3.6), through Streamlit's AppTest: VWT-30, VWT-31, VWT-33, VWT-34,
-VWT-36, VWT-37, VWT-39 and VWT-66 to VWT-70 on the page. The same checks on real logs are in ``test_viewer_page_real.py``."""
+VWT-36, VWT-37, VWT-39, VWT-66 to VWT-70 and VWT-77 on the page. The same checks on real logs are in
+``test_viewer_page_real.py``."""
 from __future__ import annotations
 
 import subprocess
@@ -247,6 +248,67 @@ def test_identity_texts(monkeypatch, tmp_path, status, shown):
     files = vf.made_result()
     files["hop_identity_values.csv"] = files["hop_identity_values.csv"].replace(",exposed,", f",{status},")
     assert shown in text(page(monkeypatch, tmp_path, vf.seal(files)))
+
+
+# ---------------------------------------------------------------- VWT-77: no Sysmon log on the source host (B2)
+
+NOT_EXPOSED = "svc_made: Not exposed: no LSASS read on the source host while this account was logged on, before the move."
+NOT_SEEN = "svc_made: Not judged: ep-01 has no Sysmon log, so an LSASS read there could not be seen."
+
+
+def no_log(host: str, channel: str = "sysmon") -> dict:
+    return {"code": "W-LOG-MISSING", "args": {"host": host, "channel": channel}}
+
+
+def with_status(status: str, warnings) -> dict[str, str]:
+    """A made-up result whose two hops, from ep-01 and from ep-02, have this identity status."""
+    files = vf.made_result(warnings=warnings)
+    files["hop_identity_values.csv"] = files["hop_identity_values.csv"].replace(",exposed,", f",{status},")
+    return vf.seal(files)
+
+
+def identity_lines(at) -> list[str]:
+    """The identity line of each hop of the selected path."""
+    return [e.value.split("Identity:\n")[1].strip() for e in at.main.text if "Identity:\n" in e.value]
+
+
+def test_vwt77_not_exposed_without_a_sysmon_log_is_not_judged(monkeypatch, tmp_path):
+    """Only the hop from ep-01 changes; ep-02 has Sysmon and keeps its text."""
+    at = page(monkeypatch, tmp_path, with_status("not_exposed", [no_log("dc01"), no_log("ep-01")]))
+    assert identity_lines(at) == [NOT_SEEN, NOT_EXPOSED]
+
+
+@pytest.mark.parametrize("warnings", [[], [no_log("dc01")], [no_log("ep-01", "winrm"), no_log("ep-01", "powershell")],
+                                      [{"code": "W-HOST-MISSING", "args": {"host": "ep-01"}}]])
+def test_vwt77_other_warnings_change_nothing(monkeypatch, tmp_path, warnings):
+    at = page(monkeypatch, tmp_path, with_status("not_exposed", warnings))
+    assert identity_lines(at) == [NOT_EXPOSED] * 2
+
+
+@pytest.mark.parametrize("status", ["exposed", "unknown:machine_account", "unknown:source_host_unknown",
+                                    "unknown:end_unknown_session"])
+def test_vwt77_other_statuses_keep_their_text(monkeypatch, tmp_path, status):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    plain = identity_lines(page(monkeypatch, tmp_path / "a", with_status(status, [])))
+    missing = identity_lines(page(monkeypatch, tmp_path / "b", with_status(status, [no_log("ep-01"), no_log("ep-02")])))
+    assert missing == plain and len(plain) == 2 and "Sysmon" not in "".join(missing)
+
+
+def test_vwt77_an_opened_saved_result_shows_it_too(monkeypatch, tmp_path, approved):
+    """A result in the unchanged format, as saved before this text existed."""
+    at = vf.open_page(monkeypatch, tmp_path)
+    upload_saved(at, vf.zip_result(with_status("not_exposed", [no_log("ep-01")])))
+    assert any(t.startswith("Saved result from") for t in vf.shown(at))
+    assert identity_lines(at) == [NOT_SEEN, NOT_EXPOSED]
+
+
+def test_vwt77_the_score_is_shown_as_it_is_in_the_file(monkeypatch, tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    a, b = (page(monkeypatch, tmp_path / d, with_status("not_exposed", w)) for d, w in (("a", []), ("b", [no_log("ep-01")])))
+    for column in ("Rank", "Weight"):
+        assert vf.table(a, column).value.equals(vf.table(b, column).value)
 
 
 def test_vwt33_log_text_is_never_markdown(monkeypatch, tmp_path):
