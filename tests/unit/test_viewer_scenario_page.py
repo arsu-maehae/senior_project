@@ -13,6 +13,9 @@ from viewer import engine, zipcheck                                        # noq
 
 PAGE = "Scenario check"
 NOTE = "This checks one upload against the lab plan. It is not a result of the study."
+HINT = ("Pick the scenario these logs were recorded for. The page cannot tell if the choice is wrong. Hops are matched by "
+        "target host, protocol and account, not by time. If matches come only from another source host, the result is "
+        '"found, other source host".')
 NAMES = ["S01", "S02", "S03", "S04", "S05", "S06", "S07"]
 
 
@@ -59,7 +62,18 @@ def test_s01_is_listed_but_disabled_and_nothing_is_picked_at_first(monkeypatch, 
     assert [b.label for b in at.main.button] == NAMES
     assert [b.label for b in at.main.button if b.disabled] == ["S01"]
     assert "not available: S01 is not in the plan file" in vf.shown(at)
-    assert len(at.dataframe) == 0 and best(at) == [] and "Pick the scenario of this upload." in vf.shown(at)
+    assert len(at.dataframe) == 0 and best(at) == []
+
+
+def test_the_hint_is_plain_text_and_always_visible(monkeypatch, tmp_path):
+    """Above the buttons, before and after a scenario is picked, not inside an expander, and never as Markdown."""
+    at = page(monkeypatch, tmp_path, vf.planned_result("S04"))
+    for name in (None, *NAMES[1:]):
+        if name:
+            vf.pick_scenario(at, name)
+        assert [t.value for t in at.main.text].count(HINT) == 1 and len(at.main.expander) == 0
+        kinds = [getattr(n, "value", None) if n.type == "text" else n.type for n in at.main if hasattr(n, "type")]
+        assert kinds.index(HINT) < kinds.index("button")
 
 
 def test_s03_shows_both_source_hosts(monkeypatch, tmp_path):

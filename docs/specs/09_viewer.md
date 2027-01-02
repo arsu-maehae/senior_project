@@ -1,6 +1,6 @@
 # Stage spec: 09_viewer
 
-**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27); display changes to page 3 in §3.6 and §3.7 approved (owner, 2026-12-29); Sysmon warning in §2.2 changed on A's request (2026-12-30); identity text for a source host without Sysmon in §3.7 decided by A (2027-01-01) · **Last updated:** 2027-01-01
+**Owner and approver:** A (the user) · **Builder:** A's friend · **Status:** approved (owner, 2026-12-27); display changes to page 3 in §3.6 and §3.7 approved (owner, 2026-12-29); Sysmon warning in §2.2 changed on A's request (2026-12-30); identity text for a source host without Sysmon in §3.7 decided by A (2027-01-01); note above the scenario buttons in §3.6 on A's request (2027-01-02) · **Last updated:** 2027-01-02
 
 Checked against commit `2cc65bf`; no code has changed since. Numbers marked **[P]** come from a throwaway proof on that commit (§10.1), **[P2]** from a second proof with two worker processes and timing (§10.3), **[M]** from an in-memory run of the unchanged stages on the development databases (§10.2). The builder needs no other document except the files named here.
 
@@ -252,6 +252,8 @@ Five parts, top to bottom (order and display changed by A, 2026-12-29):
 
 **Page 4 — Scenario check (optional)**
 Works on the loaded result, fresh or saved. The user picks a scenario. This page **never** says evaluation, accuracy, precision, recall or F1, and shows no such number. Title: "Compare with the planned hops". Fixed note under it: "This checks one upload against the lab plan. It is not a result of the study."
+
+Above the scenario buttons, as plain text and always visible (A, 2027-01-02): "Pick the scenario these logs were recorded for. The page cannot tell if the choice is wrong. Hops are matched by target host, protocol and account, not by time. If matches come only from another source host, the result is "found, other source host"."
 
 | Scenario | Behaviour |
 |---|---|
@@ -994,7 +996,7 @@ Built by the builder on branch `interface`: `scenario.py` (the comparison, no St
 
 Page 4 was also looked at in a real browser, light and dark, with made-up results.
 
-**Differences from the spec and readings, for A to check**
+**Differences from the spec and readings, accepted by A (2027-01-02), subject to code review**
 1. **Buttons.** The scenarios are seven buttons, because a Streamlit list cannot disable a single entry (S01).
 2. **No scenario is picked at first.** The app does not know which scenario an upload is from. The choice belongs to one result and is gone with the next one.
 3. **Sidebar.** With an opened saved result, "Close this result" is also on page 4, not only on page 3. Otherwise "Delete this upload" there would stop another upload that runs in the background.
@@ -1004,6 +1006,13 @@ Page 4 was also looked at in a real browser, light and dark, with made-up result
 **What the page cannot tell**
 - **A wrong scenario is not noticed.** S02, S04, S05 and S07 all plan the same SMB move by `svc_backup` from ep-01 to ep-02. So s02_t00 compared with S04, S05 or S07 also says "found" for that hop.
 - **The plan has no times.** With the whole range, every hop with the same hosts, protocol and account matches, also one from before the trial. All of them are listed with their time.
+
+**Note above the scenario buttons (A, 2027-01-02).** Page 4 now always says both limits (§3.6). It replaces "Pick the scenario of this upload.", which was shown only until a scenario was picked. How hops are matched, the scores, the ranks and the saved-result format are unchanged.
+- A's text said "Hops are matched by **hosts**, protocol and account". In `scenario.py` only the **target** host must be equal. A hop from another source host still matches and gives "found, other source host" (S03). The sentence now says "target host", and a fourth sentence explains the source host.
+- S06 plans no target host, so there any target matches; the table shows "any host".
+- Two tests: the text is there before and after every choice, as plain text above the buttons; and each part of it is true for `scenario.py`.
+- **Two unreliable tests repaired.** A first full run had a 17th failure, `test_viewer_jobs.py::test_vwt71_both_phases_and_the_range`. The cause was in the test: its stand-in worker wrote `status.json` in place, so a reader could see it half-written. Another stand-in deleted its folder without trying again. Both now use the functions of the real worker, which replaces the file in one step and repeats a refused delete. Repeated under load: 4 of 24 runs failed before, 0 of 56 after. The viewer's code was not the cause and was not changed for this.
+- Full suite, 6,882 tests: 5,159 passed, 1,706 skipped, 1 xfailed, 16 failed: exactly the 16 of §0.1. Run in parallel as before.
 
 ### Open items
 | # | Item | Fix before |

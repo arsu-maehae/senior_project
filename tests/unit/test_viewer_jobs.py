@@ -15,10 +15,11 @@ from viewer import engine, jobs, params
 from viewer.messages import EXIT_CLEAN, EXIT_REPO, Stop
 
 QUICK = vf.fake_worker("pass")
-# Writes the final state of its phase, as the worker does: argv = phase --workspace <ws> --id <id> ...
-FINISH = vf.fake_worker("import json, sys, pathlib; p = pathlib.Path(sys.argv[3], 'viewer/status.json'); "
-                        "s = json.loads(p.read_text()); s['state'] = 'done'; s['args'] = {'argv': sys.argv[1:]}; "
-                        "p.write_text(json.dumps(s))")
+# Writes the final state of its phase with the worker's own function: argv = phase --workspace <ws> --id <id> ...
+# WHY not a plain write: the page reads the file at the same time and could see it half-written.
+FINISH = vf.fake_worker("import sys, pathlib; from viewer import engine; ws = pathlib.Path(sys.argv[3]); "
+                        "s = engine.read_status(ws); s['state'] = 'done'; s['args'] = {'argv': sys.argv[1:]}; "
+                        "engine.write_status(ws, s)")
 
 
 @pytest.fixture()
@@ -142,7 +143,9 @@ def test_vwt71_the_two_codes_known_only_from_the_exit_code(made, tmp_path, rc, c
 
 
 def test_vwt71_a_worker_that_deleted_its_folder(made, tmp_path):
-    j = made(vf.fake_worker("import shutil, sys, time; shutil.rmtree(sys.argv[3]); time.sleep(0.5); "
+    """Deleted with the worker's own function, which tries again while the page has a file open."""
+    j = made(vf.fake_worker("import pathlib, sys, time; from viewer import engine; "
+                            "engine.discard(pathlib.Path(sys.argv[3])); time.sleep(0.5); "
                             f"raise SystemExit({EXIT_CLEAN})"))
     ws = j.upload(tmp_path, b"zip")
     assert settled(j, ws) is None and j.notice == "F-CLEAN"

@@ -77,6 +77,17 @@ def test_matching_needs_target_protocol_and_account():
     assert (scenario.check(step, bad).result, scenario.check(step, bad).hops) == (MISSING, [])
 
 
+def test_the_hint_of_page_4_is_true():
+    """Target host, protocol and account decide a match; the time does not; the source host only names the result."""
+    step = PLAN["S02"][0]
+    good = {**hop("a", "ep-01", "ep-02", "svc_backup"), "first_utc_corrected": "2026-09-24T05:00:00Z"}
+    for change, want in (({}, FOUND), ({"first_utc_corrected": "2020-01-01T00:00:00Z"}, FOUND),
+                         ({"first_utc_corrected": ""}, FOUND), ({"source_host": "ep-03"}, OTHER),
+                         ({"target_host": "ep-03"}, MISSING), ({"protocol": "rdp"}, MISSING),
+                         ({"member_accounts": "admin_it"}, MISSING)):
+        assert (scenario.check(step, [{**good, **change}]).result, change) == (want, change)
+
+
 def test_with_found_only_the_same_source_is_shown():
     hops = [hop("a", "ep-03", "ep-02", "svc_backup"), hop("b", "ep-01", "ep-02", "svc_backup")]
     got = scenario.check(PLAN["S02"][0], hops)

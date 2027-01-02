@@ -473,6 +473,11 @@ def result_page(view: View) -> None:
 
 # ---------------------------------------------------------------- page 4
 
+SCENARIO_HINT = ("Pick the scenario these logs were recorded for. The page cannot tell if the choice is wrong. Hops are "
+                 "matched by target host, protocol and account, not by time. If matches come only from another source "
+                 f'host, the result is "{scenario.OTHER_SOURCE}".')
+
+
 def show_source(host: str) -> str:
     return host or "unknown source"
 
@@ -538,11 +543,9 @@ def scenario_page(view: View) -> None:
     saved_line(result, is_opened)
     st.text(range_line(result.summary))
     plan = scenario.load_plan()
-    picked = scenario_choice(plan, token_of(folder, is_opened))
-    if picked is None:
-        st.text("Pick the scenario of this upload.")
-        return
-    comparison_part(scenario.compare(plan[picked], list(result.hops.values()), result.paths))
+    st.text(SCENARIO_HINT)
+    if picked := scenario_choice(plan, token_of(folder, is_opened)):
+        comparison_part(scenario.compare(plan[picked], list(result.hops.values()), result.paths))
 
 
 # ---------------------------------------------------------------- the script
